@@ -1,0 +1,2096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Game-Theoretic Post-Training</title>
+
+<!-- Editorial serif pairing, same as the DS_Agents deck:
+     Cormorant Garamond (display) + Source Serif 4 (body) + JetBrains Mono -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+<script>
+  /* MathJax: $...$ inline, \[...\] display. \color is used to tint players. */
+  window.MathJax = {
+    tex: { inlineMath: [['$', '$']], displayMath: [['\\[', '\\]']] },
+    chtml: { scale: 1 }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" id="MathJax-script" async></script>
+
+<style>
+/* ===========================================
+   THEME — Paper & Ink (cream / ink / crimson)
+   plus the draft's semantic player colors:
+     --pol   orange  = the policy we train (π₁)
+     --adv   salmon  = the adversary (π₂)
+     --judge teal    = the LLM judge / specification
+   =========================================== */
+:root {
+  --stage-bg:  #e9e9e7;
+  --slide-bg:  #ffffff;
+  --bg:        #ffffff;
+  --paper:     #fafafa;
+  --ink:       #1a1916;
+  --ink-soft:  #4a4742;
+  --ink-faint: #8a857c;
+  --rule:      #dedcd6;
+  --crimson:   #a8201a;
+  --good:      #2f7a3b;
+
+  --pol:   #e88a3c;
+  --adv:   #f07a72;
+  --judge: #3f9fb8;
+  --win:   #b9dcb8;
+  --lose:  #f8d8d6;
+  --gray-box: #dcd8cf;
+
+  --display: 'Cormorant Garamond', 'Source Serif 4', Georgia, serif;
+  --body:    'Source Serif 4', Georgia, serif;
+  --mono:    'JetBrains Mono', ui-monospace, monospace;
+  --ease:    cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ===========================================
+   FIXED 16:9 STAGE — viewport-base.css (verbatim)
+   =========================================== */
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-viewport { position: fixed; inset: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; background: var(--slide-bg, #fff); }
+.slide { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; display: block; visibility: hidden; opacity: 0; pointer-events: none; background: var(--slide-bg, #fff); }
+.slide.active, .slide.visible { visibility: visible; opacity: 1; pointer-events: auto; z-index: 1; }
+img, video, canvas, svg { max-width: 100%; max-height: 100%; }
+.deck-controls { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1000; }
+@media print {
+  html, body { width: 1920px; height: auto; overflow: visible; background: #fff; }
+  .deck-viewport { position: static; overflow: visible; background: #fff; }
+  .deck-stage { position: static; width: auto; height: auto; transform: none !important; background: none; }
+  .slide { position: relative; display: block !important; visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; width: 1920px; height: 1080px; break-after: page; page-break-after: always; }
+  .slide:last-child { break-after: auto; page-break-after: auto; }
+  .deck-controls { display: none !important; }
+  /* In print, show every build step's final state */
+  .st { opacity: 1 !important; }
+  .st[data-upto] { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.2s !important; }
+}
+
+/* ===========================================
+   GLOBAL TYPE + PAPER GRAIN
+   =========================================== */
+body { font-family: var(--body); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.slide { transition: opacity 0.45s var(--ease), visibility 0.45s; }
+.slide::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: 0; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.1 0 0 0 0 0.1 0 0 0 0 0.1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.slide > * { position: relative; z-index: 2; }
+.abs { position: absolute; }
+/* Full-slide overlay for a build step whose children are absolutely placed
+   (gives img/svg a real box so max-height:100% doesn't collapse them) */
+.layer { position: absolute !important; inset: 0; pointer-events: none; }
+.center { left: 0; right: 0; text-align: center; }
+
+/* Frame title: italic display serif, centered, like the draft */
+.ft {
+  position: absolute; top: 34px; left: 60px; right: 60px; text-align: center;
+  font-family: var(--display); font-style: italic; font-weight: 500;
+  font-size: 84px; line-height: 1.05; letter-spacing: -0.01em; color: var(--ink);
+}
+.ft b, .kw { font-weight: 700; font-style: italic; }
+.ft .tag { font-weight: 700; color: var(--ink); }
+.c-pol  { color: var(--pol); }
+.c-adv  { color: var(--adv); }
+.c-judge{ color: var(--judge); }
+.c-bad  { color: var(--crimson); }
+.c-good { color: var(--good); }
+.c-soft { color: var(--ink-soft); }
+
+/* Citation, bottom-right above the roadmap bar */
+.cite {
+  position: absolute; right: 44px; bottom: 36px;
+  font-family: var(--display); font-size: 38px; color: var(--ink);
+}
+.no-road .cite { bottom: 36px; }
+
+/* ===========================================
+   ROADMAP BAR — "Key Problem → Classical Solution →
+   Efficient Algorithm → Practical Results".
+   data-active="1..4" highlights the current act.
+   =========================================== */
+.roadmap {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 92px; z-index: 3;
+  background: #16140f; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 34px; font-family: var(--display); font-style: italic; font-size: 46px; color: #8d877b;
+}
+.roadmap .arr { font-style: normal; font-size: 40px; color: #8d877b; }
+.roadmap[data-active="1"] .r1, .roadmap[data-active="2"] .r2,
+.roadmap[data-active="3"] .r3, .roadmap[data-active="4"] .r4 { color: #fbf8f1; font-weight: 600; }
+
+/* ===========================================
+   BUILD STEPS (Beamer-style overlays)
+   .st[data-from=k]  -> visible from step k on
+   .st[data-upto=k]  -> visible up to step k
+   Arrow keys walk steps before changing slide.
+   =========================================== */
+.st { opacity: 0; transition: opacity .55s var(--ease), transform .55s var(--ease); }
+.st.on { opacity: 1; }
+.st.rise { transform: translateY(18px); }
+.st.rise.on { transform: none; }
+
+/* Entrance stagger for the first view of a slide */
+.reveal { opacity: 0; transform: translateY(22px); transition: opacity .7s var(--ease), transform .7s var(--ease); }
+.slide.visible .reveal { opacity: 1; transform: none; }
+.slide.visible .d2 { transition-delay: .12s; } .slide.visible .d3 { transition-delay: .24s; } .slide.visible .d4 { transition-delay: .36s; }
+
+/* Icons from the draft (noun-project "AI" glyph in three colors) */
+.ai { display: inline-block; width: 160px; height: 160px; vertical-align: middle; }
+.ai img { width: 100%; height: 100%; }
+
+/* Big "min max 𝒫(·,·)" typography with icons as arguments */
+.bigmath { display: flex; align-items: center; justify-content: center; gap: 34px; font-family: 'Times New Roman', serif; }
+.op { display: flex; flex-direction: column; align-items: center; line-height: .9; }
+.op .w { font-size: 170px; letter-spacing: -2px; }
+.op .sub { margin-top: 14px; }
+.P { font-family: var(--display); font-style: italic; font-size: 230px; line-height: 1; position: relative; }
+.P .j { position: absolute; left: 112px; bottom: 6px; width: 82px; height: 82px; }
+.paren { font-size: 210px; font-weight: 300; line-height: 1; font-family: var(--display); }
+.args { display: flex; align-items: center; gap: 22px; }
+.args .ai { width: 150px; height: 150px; }
+.comma { font-size: 120px; font-family: var(--display); align-self: flex-end; margin-bottom: 30px; }
+
+/* Speech bubble (draft's outlined bubble) */
+.bubble {
+  position: absolute; border: 7px solid var(--ink); border-radius: 110px; background: var(--paper);
+  display: flex; align-items: center; justify-content: center; gap: 24px;
+  font-family: var(--display); font-style: italic; font-size: 66px; color: var(--adv);
+}
+.bubble::after { /* tail */
+  content: ''; position: absolute; width: 70px; height: 70px; background: var(--paper);
+  border-right: 7px solid var(--ink); border-bottom: 7px solid var(--ink);
+}
+.bubble.tail-bl::after { left: 90px; bottom: -40px; transform: rotate(45deg) skew(12deg,12deg); }
+.bubble.tail-br::after { right: 90px; bottom: -40px; transform: rotate(45deg) skew(12deg,12deg); }
+.rps { font-size: 92px; line-height: 1; font-style: normal; }
+.gt  { font-family: var(--display); font-size: 110px; color: var(--ink); font-style: normal; line-height: .8; }
+
+/* ===========================================
+   SLIDE-SPECIFIC
+   =========================================== */
+/* --- Title --- */
+.s-title h1 {
+  position: absolute; top: 250px; left: 140px; right: 140px; text-align: center;
+  font-family: var(--display); font-weight: 500; font-size: 112px; line-height: 1.04; letter-spacing: -0.015em;
+}
+.s-title h1 em { color: var(--pol); font-weight: 600; }
+.s-title .sub { position: absolute; top: 520px; left: 0; right: 0; text-align: center; font-family: var(--display); font-style: italic; font-size: 52px; color: var(--ink-soft); }
+.s-title .rule { position: absolute; top: 640px; left: 760px; width: 400px; height: 2px; background: var(--rule); }
+.s-title .who { position: absolute; top: 690px; left: 0; right: 0; text-align: center; font-family: var(--display); font-size: 58px; }
+.s-title .aff { position: absolute; top: 770px; left: 0; right: 0; text-align: center; font-family: var(--display); font-style: italic; font-size: 40px; color: var(--ink-soft); }
+.s-title .joint { position: absolute; top: 880px; left: 160px; right: 160px; text-align: center; font-family: var(--body); font-size: 28px; color: var(--ink-faint); line-height: 1.5; }
+.s-title .glyphs { position: absolute; top: 120px; left: 0; right: 0; display: flex; justify-content: center; gap: 26px; }
+.s-title .glyphs img { width: 74px; height: 74px; }
+
+/* --- Post-training feedback sources --- */
+.s-sources .core { position: absolute; left: 140px; top: 360px; width: 420px; text-align: center; }
+.s-sources .core img { width: 280px; height: 280px; }
+.s-sources .core div { font-family: var(--body); font-size: 60px; margin-top: 18px; white-space: nowrap; }
+.s-sources svg.arrows { position: absolute; left: 560px; top: 380px; width: 760px; height: 420px; }
+.s-sources .src1 { position: absolute; left: 1150px; top: 200px; width: 760px; display: flex; align-items: center; gap: 10px; }
+.s-sources .src1 .judge { width: 340px; height: auto; max-height: none; object-fit: contain; }
+.s-sources .src1 .rc { width: 400px; height: auto; max-height: none; object-fit: contain; }
+.s-sources .src2 { position: absolute; left: 1160px; top: 560px; }
+.s-sources .src2 img { width: 420px; height: 420px; object-fit: cover; }
+.s-sources .lab { position: absolute; font-family: var(--display); font-style: italic; font-size: 40px; color: var(--ink-soft); }
+
+/* --- Preference fine-tuning setting --- */
+.s-setting .grid { position: absolute; left: 560px; top: 260px; display: grid; grid-template-columns: repeat(3, 280px); gap: 16px 14px; }
+.tok {
+  height: 262px; border-radius: 52px; background: var(--gray-box); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; font-family: var(--display); font-style: italic; font-weight: 700; font-size: 58px;
+  transition: background .6s var(--ease);
+}
+.tok .m { font-weight: 400; font-size: 46px; margin-top: 6px; }
+.s-setting[data-stage="1"] .tok.w, .s-setting[data-stage="2"] .tok.w, .s-setting[data-stage="3"] .tok.w { background: var(--win); }
+.s-setting[data-stage="1"] .tok.l, .s-setting[data-stage="2"] .tok.l, .s-setting[data-stage="3"] .tok.l { background: var(--lose); }
+.s-setting .comp { position: absolute; left: 0; right: 0; text-align: center; font-family: var(--display); font-style: italic; font-weight: 700; font-size: 62px; }
+.s-setting .tile { position: absolute; width: 266px; height: 266px; border-radius: 56px; display: flex; align-items: center; justify-content: center; }
+.s-setting .q { left: 158px; top: 414px; background: var(--gray-box); color: #fff; font-family: var(--display); font-size: 230px; font-weight: 600; }
+.s-setting .pref { left: 1576px; top: 414px; background: #a6d4e0; }
+.s-setting .pref img { position: absolute; width: 170px; height: 170px; transition: opacity .5s var(--ease); }
+.s-setting .lbl { position: absolute; font-family: var(--display); font-style: italic; font-size: 64px; text-align: center; width: 360px; }
+.s-setting .goal { position: absolute; bottom: 36px; left: 0; right: 0; text-align: center; font-family: var(--display); font-style: italic; font-size: 64px; }
+.s-setting .logos img { position: absolute; }
+.s-setting.colored .tok.w { background: var(--win); } .s-setting.colored .tok.l { background: var(--lose); }
+
+/* --- Charts --- */
+.chartpair { position: absolute; top: 160px; left: 120px; right: 120px; display: flex; justify-content: space-around; }
+.chartpair figure { width: 760px; text-align: center; }
+.chartpair figcaption { font-family: var(--display); font-style: italic; font-weight: 700; font-size: 54px; margin-bottom: 8px; }
+.chartpair img { width: 640px; }
+.chartpair .key { margin-top:14px; font-family:var(--display); font-style:italic; font-size:34px; line-height:1.35; color:var(--ink-soft); text-align:left; padding-left:90px; }
+.chartnote { position: absolute; left: 0; right: 0; bottom: 170px; text-align: center; font-family: var(--display); font-style: italic; font-size: 42px; color: var(--ink-soft); }
+
+/* --- Uniform distribution tiles --- */
+.unif { position: absolute; top: 640px; left: 780px; display: grid; grid-template-columns: repeat(3, 124px); gap: 14px; }
+.unif .p { height: 190px; border-radius: 28px; background: #84c47f; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: 'Times New Roman', serif; font-size: 56px; line-height: 1; }
+.unif .p hr { width: 40px; border: 0; border-top: 3px solid #fff; margin: 8px 0; }
+.unif .row { grid-column: 1 / 4; background: #f1f0ee; border-radius: 26px; height: 120px; display: flex; justify-content: space-around; align-items: center; font-size: 84px; }
+
+/* --- Self-play derivation --- */
+.deriv { position: absolute; left: 260px; top: 170px; display: grid; grid-template-columns: 150px auto; row-gap: 6px; align-items: center; }
+.deriv .eq { font-size: 140px; font-family: 'Times New Roman', serif; text-align: center; }
+.deriv .bigmath { justify-content: flex-start; gap: 18px; }
+.deriv .op .w { font-size: 120px; }
+.deriv .ai, .deriv .args .ai { width: 110px; height: 110px; }
+.deriv .P { font-size: 160px; }
+.deriv .P .j { display: none; }
+.deriv .paren { font-size: 150px; }
+.deriv .comma { font-size: 90px; margin-bottom: 18px; }
+.proof { position: absolute; right: 30px; top: 650px; width: 500px; font-family: var(--display); font-style: italic; font-size: 48px; line-height: 1.25; color: #4b6fae; }
+
+/* --- Self-play loop --- */
+.loop svg { position: absolute; left: 560px; top: 150px; width: 800px; height: 820px; }
+.loop .t { font-family: var(--display); font-style: italic; }
+
+/* --- Theorem --- */
+.thm { position: absolute; top: 200px; left: 80px; right: 80px; text-align: center; font-family: var(--display); font-style: italic; font-size: 58px; line-height: 1.5; }
+.thm .box { display: inline-block; background: #f8cba4; padding: 6px 34px; margin: 12px 0; }
+.thm .sp { position: absolute; right: 120px; top: 120px; color: var(--pol); font-weight: 700; }
+.thm .ext { margin-top: 44px; font-size: 48px; color: #4b6fae; line-height: 1.4; }
+
+/* --- Pies --- */
+.pie { border-radius: 50%; position: absolute; }
+.legend { position: absolute; display: grid; column-gap: 60px; row-gap: 6px; font-family: var(--display); font-weight: 600; font-size: 50px; }
+.legend span::before { content: ''; display: inline-block; width: 34px; height: 34px; border-radius: 50%; background: var(--c); margin-right: 22px; vertical-align: -3px; }
+
+/* --- Today map --- */
+.today .boxP, .today .boxR { position: absolute; width: 470px; height: 470px; border-radius: 60px; background: #f1f0ee; border: 3px solid #8a857c; overflow: hidden; }
+.today .corner { position: absolute; right: -40px; bottom: -40px; width: 190px; height: 190px; border-radius: 50%; border: 3px solid #8a857c; background: #dedcd5; font-family: var(--display); font-size: 100px; color: #77736b; padding: 34px 0 0 46px; }
+.today .lab { position: absolute; font-family: var(--display); font-style: italic; text-align: center; }
+
+/* --- Paper list (slide 2 and closing slide) ---
+   Each .paper is a card: colored rule · number · title / authors / link · venue chip.
+   The speaker's name is wrapped in <b class="me">. */
+.papers { position: absolute; left: 150px; right: 150px; top: 190px; display: flex; flex-direction: column; gap: 28px; }
+.paper { display: grid; grid-template-columns: 70px 1fr 260px; align-items: center; column-gap: 34px;
+  background: var(--paper); border: 1.5px solid var(--rule); border-left: 12px solid var(--c); border-radius: 14px; padding: 26px 36px 26px 30px; }
+.paper .n { font-family: var(--display); font-style: italic; font-weight: 600; font-size: 72px; color: var(--c); text-align: center; line-height: 1; }
+.paper .t { font-family: var(--display); font-style: italic; font-weight: 600; font-size: 46px; line-height: 1.1; color: var(--ink); }
+.paper .a { font-family: var(--body); font-size: 28px; color: var(--ink-soft); margin-top: 10px; line-height: 1.35; }
+.paper .a .me { color: var(--ink); font-weight: 600; }
+.paper .u { font-family: var(--mono); font-size: 22px; color: var(--ink-faint); margin-top: 8px; }
+.paper .v { justify-self: end; font-family: var(--display); font-weight: 700; font-size: 40px; letter-spacing: .02em; color: var(--c);
+  border: 3px solid var(--c); border-radius: 999px; padding: 6px 28px; white-space: nowrap; }
+.paper .v.new { background: var(--c); color: #fff; }
+.paper .role { font-family: var(--display); font-style: italic; font-size: 32px; color: var(--ink-faint); margin-left: 14px; font-weight: 500; }
+.papers-note { position: absolute; right: 150px; bottom: 22px; font-family: var(--body); font-size: 24px; color: var(--ink-faint); }
+/* Compact variant for the closing slide */
+.papers.compact { top: 300px; gap: 22px; }
+.papers.compact .paper { padding: 20px 32px 20px 24px; grid-template-columns: 56px 1fr 240px; }
+.papers.compact .n { font-size: 56px; }
+.papers.compact .t { font-size: 42px; }
+.papers.compact .a { font-size: 25px; margin-top: 6px; }
+.papers.compact .u { font-size: 20px; margin-top: 4px; }
+.papers.compact .v { font-size: 34px; }
+
+/* --- Thanks --- */
+.thanks h2 { position: absolute; top: 330px; left: 0; right: 0; text-align: center; font-family: var(--display); font-style: italic; font-size: 150px; font-weight: 500; }
+.thanks p { position: absolute; top: 560px; left: 200px; right: 200px; text-align: center; font-family: var(--display); font-size: 46px; color: var(--ink-soft); line-height: 1.45; }
+
+
+/* --- Roadmap ("Today") — reused as section dividers.
+   data-on="k" highlights card k and fades the others. --- */
+.rm { position:absolute; top:210px; left:90px; right:90px; display:flex; align-items:stretch; gap:18px; }
+.rmc { flex:1; background:var(--paper); border:1.5px solid var(--rule); border-top:14px solid var(--c); border-radius:18px; padding:34px 40px 36px; transition:opacity .5s var(--ease); }
+.rmc .n { font-family:var(--display); font-style:italic; font-weight:600; font-size:100px; line-height:1; color:var(--c); }
+.rmc .h { font-family:var(--display); font-style:italic; font-weight:700; font-size:58px; line-height:1.05; margin-top:14px; }
+.rmc .q { font-family:var(--body); font-size:32px; line-height:1.45; color:var(--ink-soft); margin-top:22px; }
+.rmc .p { font-family:var(--mono); font-size:22px; color:var(--ink-faint); margin-top:28px; }
+.rma { align-self:center; font-family:var(--display); font-size:64px; color:var(--ink-faint); }
+.rm-slide[data-on="1"] .rmc:not(.c1), .rm-slide[data-on="2"] .rmc:not(.c2), .rm-slide[data-on="3"] .rmc:not(.c3) { opacity:.3; }
+.rm-take { position:absolute; left:80px; right:80px; top:850px; text-align:center; font-family:var(--display); font-style:italic; font-size:50px; line-height:1.3; }
+
+/* --- Cards, notes, horizontal bars (SP3F + Blackwell) --- */
+.card { position:absolute; background:var(--paper); border:1.5px solid var(--rule); border-top:12px solid var(--c); border-radius:18px; padding:28px 38px 30px; }
+.card .k { font-family:var(--mono); font-size:22px; letter-spacing:.08em; text-transform:uppercase; color:var(--c); }
+.card .h { font-family:var(--display); font-style:italic; font-weight:700; font-size:52px; line-height:1.1; margin-top:8px; }
+.card .b { font-family:var(--body); font-size:31px; line-height:1.45; color:var(--ink-soft); margin-top:16px; }
+.card ul { margin:14px 0 0 30px; } .card li { margin-top:6px; }
+.note { position:absolute; font-family:var(--display); font-style:italic; font-size:42px; line-height:1.35; color:#4b6fae; }
+.foot { position:absolute; left:90px; bottom:40px; width:1300px; font-family:var(--body); font-size:24px; line-height:1.4; color:var(--ink-faint); }
+.brow { position:absolute; display:flex; align-items:center; z-index:3; }
+.brow .bl { width:560px; padding-right:30px; text-align:right; font-family:var(--display); font-size:42px; line-height:1.05; }
+.brow .bt { position:relative; height:66px; }
+.brow .bb { height:66px; border-radius:0 12px 12px 0; background:var(--c); display:flex; align-items:center; justify-content:flex-end; padding-right:16px;
+  font-family:var(--mono); font-size:30px; font-weight:500; color:#fff; }
+.ghdr { position:absolute; font-family:var(--display); font-style:italic; font-weight:700; font-size:48px; }
+.vline { position:absolute; width:0; border-left:4px dashed var(--c); z-index:1; }
+.vlab { position:absolute; font-family:var(--display); font-style:italic; font-size:34px; color:var(--c); white-space:nowrap; }
+.stat .big { font-family:var(--display); font-weight:700; font-size:150px; line-height:1; color:var(--c); }
+.stat .cap { font-family:var(--display); font-style:italic; font-size:42px; line-height:1.3; color:var(--ink-soft); margin-top:14px; }
+
+/* --- Tables (Blackwell toy example + backups) --- */
+.tbl { border-collapse:collapse; font-family:var(--body); font-size:34px; }
+.tbl th { font-family:var(--display); font-style:italic; font-weight:700; font-size:40px; padding:10px 30px; border-bottom:3px solid var(--ink); }
+.tbl td { padding:12px 30px; text-align:center; border-bottom:1px solid var(--rule); }
+.tbl td:first-child, .tbl th:first-child { text-align:left; }
+.tbl tr.hi td { background:#fbe3cf; font-weight:600; }
+.tbl tr.good td { background:#dcefd9; font-weight:600; }
+.tbl .bad { color:var(--crimson); font-weight:600; }
+.tbl.sm { font-size:30px; } .tbl.sm th { font-size:34px; padding:8px 22px; } .tbl.sm td { padding:9px 22px; }
+.bk { position:absolute; left:110px; right:110px; top:180px; font-family:var(--display); font-size:44px; line-height:1.45; }
+.bk .row { margin-bottom:26px; }
+.bk .lbl3 { font-weight:700; font-style:italic; }
+.bk .m { font-size:40px; text-align:center; margin:6px 0 10px; }
+
+
+/* --- Verifier slide: chips and labeled rows --- */
+.chips { display:flex; gap:10px; margin-top:10px; }
+.chip { width:82px; height:66px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:26px; font-weight:500; }
+.chip.wide { width:auto; flex:1; height:110px; background:#f1f0ee; border:2px solid var(--rule); font-family:var(--display); font-style:italic; font-size:40px; color:var(--ink-soft); }
+.vrow { font-family:var(--display); font-size:40px; margin-top:20px; }
+.vrow .vl { font-style:italic; color:var(--ink-soft); }
+.vrow.sm { font-style:italic; font-size:34px; margin-top:10px; }
+
+/* Reward-model arc draws itself in when its build step turns on */
+.rm-arc path { stroke-dasharray: 520; stroke-dashoffset: 520; transition: stroke-dashoffset 1.1s var(--ease) .1s; }
+.rm-arc.on path { stroke-dashoffset: 0; }
+
+/* --- Cycle visual on "Judge Preferences Are Often Cyclic" --- */
+/* Native cycle-rate plot: curve draws in, points pop in, when its step turns on */
+.cplot .cp-draw { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1.6s var(--ease) .1s; }
+.cplot.on .cp-draw { stroke-dashoffset: 0; }
+.cplot .pt { opacity: 0; transition: opacity .35s ease; }
+.cplot.on .pt { opacity: 1; }
+.cycbox { left:490px; }
+.cyc-text { margin-top:10px; text-align:center; font-family:var(--display); font-style:italic; font-size:42px; line-height:1.35; min-height:120px; }
+#cycViz .cyc-edge-hot { stroke-dasharray: 14 10; animation: cycflow 0.9s linear infinite; }
+@keyframes cycflow { to { stroke-dashoffset: -24; } }
+
+/* --- SPO algorithm list and theory chips --- */
+.spo-step { display:flex; align-items:center; gap:28px; margin-bottom:34px; font-family:var(--display); font-style:italic; font-size:50px; line-height:1.15; }
+.spo-step .n { flex:none; width:76px; height:76px; border-radius:50%; background:var(--c); color:#fff; display:flex; align-items:center; justify-content:center; font-style:normal; font-weight:700; font-size:44px; }
+.spo-step b { color:var(--c); }
+
+.algo { margin:16px 0 0 44px; font-family:var(--body); font-size:32px; line-height:1.5; color:var(--ink); }
+.algo li { margin-top:12px; padding-left:6px; }
+.chipbox { flex:1; background:var(--paper); border:1.5px solid var(--rule); border-left:10px solid var(--good); border-radius:14px; padding:18px 26px;
+  font-family:var(--display); font-style:italic; font-size:38px; line-height:1.3; color:var(--ink-soft); }
+.chipbox b { color:var(--ink); }
+
+/* Language pie: each slice is a full-circle stroke; the dash grows from 0 to its share */
+.sl { stroke-dasharray: 0 100; transition-property: stroke-dasharray, opacity; transition-duration: .8s; transition-timing-function: var(--ease); }
+.sl.on { stroke-dasharray: calc(var(--p) + 0.6) 100; }  /* +0.6 overlaps the next slice to hide anti-aliasing seams */
+.ref-draw { stroke-dasharray: 320; stroke-dashoffset: 320; transition: stroke-dashoffset .8s var(--ease) .15s; }
+.st.on .ref-draw { stroke-dashoffset: 0; }
+.ivis { top:200px; width:545px; height:560px; }
+.ivis .pics { position:absolute; left:30px; right:30px; top:120px; bottom:40px; display:flex; align-items:center; justify-content:space-around; }
+.ivis .pic { display:flex; flex-direction:column; align-items:center; gap:12px; }
+.ivis .em { font-size:96px; line-height:1.1; }
+.ivis .cap { font-family:var(--display); font-style:italic; font-weight:700; font-size:46px; }
+.ivis .gt2 { font-family:'Times New Roman',serif; font-size:80px; color:var(--ink-faint); }
+.tag2 { font-family:var(--mono); font-size:26px; letter-spacing:.08em; text-transform:uppercase; padding:6px 18px; border-radius:999px; color:#fff; }
+.tag2.good { background:var(--good); } .tag2.bad { background:var(--crimson); }
+.vsrow { position:absolute; left:38px; right:38px; bottom:30px; display:flex; justify-content:space-around; font-family:var(--display); font-style:italic; font-weight:700; font-size:44px; }
+.s1row { display:flex; align-items:center; justify-content:center; gap:26px; margin:34px 0 10px; }
+.s1row .flag { font-size:110px; line-height:1; } .s1row .arr { font-family:var(--display); font-size:80px; color:var(--ink-faint); }
+.rterms { display:flex; justify-content:center; gap:40px; margin-top:22px; font-family:var(--body); font-size:28px; color:var(--ink-soft); }
+.rterms span { background:#f3f2ef; border-radius:10px; padding:8px 16px; }
+/* Bars that grow in when their build step turns on (width comes from --w) */
+.brow.st .bb { width:0; overflow:hidden; white-space:nowrap; transition: width .9s var(--ease) .1s; }
+.brow.st.on .bb { width:var(--w); }
+.graft { position:absolute; display:flex; align-items:center; gap:10px; font-family:var(--display); font-style:italic; font-size:36px; }
+.graft .gl { width:240px; text-align:right; padding-right:14px; color:var(--ink-soft); }
+.graft .seg { height:62px; display:flex; align-items:center; justify-content:center; border-radius:10px; width:400px; font-weight:600; }
+.graft .seg.sm { width:200px; }
+.graft.g16 .gl { width:150px; } .graft.g16 .seg { width:340px; height:58px; } .graft.g16 .seg.sm { width:180px; }
+.graft .seg.ok { background:#dcefd9; color:var(--good); } .graft .seg.bad { background:#f8d8d6; color:var(--crimson); }
+/* Pareto-plot arrows draw in */
+.pa { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .9s var(--ease) .1s, opacity .3s; }
+.pa.on { stroke-dashoffset: 0; }
+/* ===========================================
+   NAV DOTS (as in the DS_Agents deck): one dot per slide on the right edge,
+   thin bars between sections (data-section), click to jump.
+   =========================================== */
+.nav-dots { position: fixed; right: clamp(0.5rem, 0.9vw, 1.1rem); top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; gap: clamp(0.22rem, 0.4vw, 0.5rem); z-index: 50; }
+.nav-dots button { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--ink-soft); background: transparent;
+  padding: 0; cursor: pointer; transition: background .25s ease, transform .25s ease, border-color .25s ease; }
+.nav-dots button:hover { transform: scale(1.3); }
+.nav-dots button.active { background: var(--crimson); border-color: var(--crimson); }
+.nav-dots .section-divider { width: 14px; height: 1.5px; background: var(--ink-soft); opacity: .55; border-radius: 1px;
+  margin: clamp(0.12rem, 0.25vw, 0.35rem) 0; align-self: center; pointer-events: none; }
+@media print { .nav-dots { display: none !important; } }
+
+/* ===========================================
+   DECK CHROME (outside the slide design)
+   =========================================== */
+.counter { font-family: var(--mono); font-size: 13px; color: #8a857c; background: rgba(255,255,255,.85); padding: 4px 10px; border-radius: 10px; opacity: .0; transition: opacity .3s; }
+body:hover .counter { opacity: 1; }
+.wipe { clip-path: inset(0 100% 0 0); transition: opacity .2s, clip-path 1.2s var(--ease) !important; }
+.wipe.on { clip-path: inset(0 0 0 0); }
+.pgnum { position: absolute; left: 40px; bottom: 30px; z-index: 5; font-family: var(--mono); font-size: 22px; color: var(--ink-faint); pointer-events: none; }
+.edit-hotzone { position: fixed; top: 0; left: 0; width: 80px; height: 80px; z-index: 10000; cursor: pointer; }
+.edit-toggle { position: fixed; top: 16px; left: 16px; z-index: 10001; opacity: 0; pointer-events: none; transition: opacity .3s ease; font: 14px var(--mono); background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; }
+.edit-toggle.show, .edit-toggle.active { opacity: 1; pointer-events: auto; }
+.edit-toggle.active { background: var(--crimson); color: #fff; }
+[contenteditable="true"] { outline: 2px dashed rgba(168,32,26,.35); outline-offset: 4px; }
+</style>
+</head>
+
+<body>
+<div class="deck-viewport">
+<main class="deck-stage" id="deckStage">
+
+<!-- =====================================================
+     1. TITLE  (draft page 1 was blank — placeholder title)
+     ===================================================== -->
+<section class="slide s-title no-road" data-section="Intro">
+  <div class="glyphs reveal">
+    <img src="assets/ai_orange.svg" alt="" /><img src="assets/ai_red.svg" alt="" /><img src="assets/ai_blue.svg" alt="" />
+  </div>
+  <h1 class="reveal d2">Game-Theoretic Post-Training<br/>with <em>Preference</em> Judges</h1>
+  <div class="sub reveal d2">Self-play, privileged judges, and multi-objective rubrics</div>
+  <div class="rule reveal d3"></div>
+  <div class="who reveal d3">Steven Wu</div>
+  <div class="aff reveal d3">Carnegie Mellon University</div>
+</section>
+
+<!-- =====================================================
+     1b. PAPERS IN THIS TALK
+     (SPO foundation → SP3F application → Blackwell/PROSPER extension)
+     ===================================================== -->
+<section class="slide no-road">
+  <div class="ft">Based on</div>
+  <div class="papers">
+    <div class="paper reveal" style="--c: var(--pol);">
+      <div class="n">1</div>
+      <div>
+        <div class="t">A Minimaximalist Approach to Reinforcement Learning from Human Feedback<span class="role">· self-play (SPO)</span></div>
+        <div class="a">Gokul Swamy, Christoph Dann, Rahul Kidambi, <b class="me">Zhiwei Steven Wu</b>, Alekh Agarwal</div>
+        <div class="u">arxiv.org/abs/2401.04056</div>
+      </div>
+      <div class="v">ICML 2024</div>
+    </div>
+    <div class="paper reveal d2" style="--c: var(--judge);">
+      <div class="n">2</div>
+      <div>
+        <div class="t">Gained in Translation: Privileged Pairwise Judges Enhance Multilingual Reasoning<span class="role">· SP3F</span></div>
+        <div class="a">Lintang Sutawika, Gokul Swamy, <b class="me">Zhiwei Steven Wu</b>, Graham Neubig</div>
+        <div class="u">arxiv.org/abs/2601.18722</div>
+      </div>
+      <div class="v">ACL 2026</div>
+    </div>
+    <div class="paper reveal d3" style="--c: var(--adv);">
+      <div class="n">3</div>
+      <div>
+        <div class="t">Back to Blackwell: Closing the Loop on Intransitivity in Multi-Objective Preference Fine-Tuning<span class="role">· PROSPER</span></div>
+        <div class="a">Jiahao Zhang*, Lujing Zhang*, Keltin Grimes, Zhuohao Yu, Gokul Swamy, <b class="me">Zhiwei Steven Wu</b></div>
+        <div class="u">arxiv.org/abs/2602.19041</div>
+      </div>
+      <div class="v">NeurIPS 2026</div>
+    </div>
+  </div>
+  <div class="papers-note reveal d4">* equal contribution</div>
+</section>
+
+<!-- =====================================================
+     2. WHERE POST-TRAINING FEEDBACK COMES FROM  (draft p.2)
+     step 0: model · 1: + human feedback (top) · 2: + AI feedback: LLM judge, rubric, checklist (bottom)
+     ===================================================== -->
+<section class="slide s-sources no-road" data-stages="2">
+  <div class="core reveal">
+    <img src="assets/ai_blue.svg" alt="The model being post-trained" />
+    <div>Post-training</div>
+  </div>
+  <svg class="arrows" viewBox="0 0 760 420" aria-hidden="true">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#1a1916"/></marker></defs>
+    <line class="st" data-from="1" x1="730" y1="40"  x2="40" y2="160" stroke="#1a1916" stroke-width="10" marker-end="url(#ah)"/>
+    <line class="st" data-from="2" x1="730" y1="390" x2="40" y2="300" stroke="#1a1916" stroke-width="10" marker-end="url(#ah)"/>
+  </svg>
+  <!-- human feedback first (top), then AI feedback (bottom): post-training increasingly takes feedback from AI models -->
+  <div class="src2 st" data-from="1" style="top:120px;"><img src="assets/human_feedback.png" alt="Human thumbs-up / thumbs-down feedback" /></div>
+  <div class="lab st" data-from="1" style="left:1580px; top:310px;">Human feedback</div>
+  <div class="src1 st" data-from="2" style="top:700px;">
+    <img class="judge" src="assets/judge.png" alt="LLM judge" />
+    <img class="rc" src="assets/rubric_checklist.png" alt="Rubric and checklist" />
+  </div>
+  <div class="lab st" data-from="2" style="left:1300px; top:640px;">AI feedback</div>
+</section>
+
+
+
+<!-- =====================================================
+     3. SETTING: PREFERENCE FINE-TUNING  (draft pp.3–6)
+     0: gray tokens + human preference
+     1: winner green / loser red + goal
+     2: preference now comes from an LLM judge
+     (the reward-model step moved to the slide after "Today")
+     ===================================================== -->
+<section class="slide s-setting no-road" data-stages="2">
+  <div class="ft"><span class="tag">Setting:</span> Preference Fine-Tuning<span class="st" data-from="2"> from LLM Judge Feedback</span></div>
+
+  <div class="comp" style="top:150px;">Completion 1 ($\xi_1 \sim \pi \mid s_0$)</div>
+  <div class="grid">
+    <div class="tok w">Token 1<span class="m">($a_1 \in \mathcal{A}$)</span></div>
+    <div class="tok w">Token 2<span class="m">($a_2 \in \mathcal{A}$)</span></div>
+    <div class="tok w">Token 3<span class="m">($a_3 \in \mathcal{A}$)</span></div>
+    <div class="tok l">Token 1<span class="m">($a'_1 \in \mathcal{A}$)</span></div>
+    <div class="tok l">Token 2<span class="m">($a'_2 \in \mathcal{A}$)</span></div>
+    <div class="tok l">Token 3<span class="m">($a'_3 \in \mathcal{A}$)</span></div>
+  </div>
+  <div class="comp" style="top:832px;">Completion 2 ($\xi_2 \sim \pi \mid s_0$)</div>
+
+  <div class="tile q">?</div>
+  <div class="lbl" style="left:110px; top:700px;"><b>Prompt</b><br/><span style="font-size:52px">($s_0 \sim \rho_0$)</span></div>
+
+  <div class="tile pref">
+    <img class="st" data-upto="1" src="assets/user_blue.svg" alt="Human annotator" />
+    <img class="st" data-from="2" src="assets/ai_blue.svg" alt="LLM judge" />
+  </div>
+  <div class="lbl c-judge" style="left:1528px; top:700px;">Preference<br/>$\xi_1 \succ \xi_2$</div>
+
+<div class="goal st" data-from="1" data-upto="1"><b>Goal</b>: Maximize relative probability of generating <span class="c-good">$\xi_1$</span> over <span style="color:var(--adv)">$\xi_2$</span></div>
+  <div class="cite st" data-from="2" style="bottom:36px;">[Zheng et al. ’23]</div>
+</section>
+
+<!-- =====================================================
+     WHERE VERIFIERS FALL SHORT (replaces "Why Pairwise Judges?")
+     0: verifier missing · 1: verifier too sparse · 2: punchline
+     Chip values on the right are illustrative (8 wrong samples;
+     win rates = wins / 7, total wins = 28).
+     ===================================================== -->
+<section class="slide" data-stages="2">
+  <div class="ft">Where Verifiers Fall Short</div>
+
+  <div class="card st rise" data-from="0" style="--c:var(--judge); left:90px; top:190px; width:840px; height:600px;">
+    <div class="k">Verifier missing</div>
+    <div class="h">Writing, chat, advice</div>
+    <div class="b" style="font-family:var(--display); font-style:italic; font-size:40px; color:var(--ink); margin-top:26px;">“Write a toast for my sister’s wedding.”</div>
+    <div style="display:flex; gap:18px; margin-top:22px;">
+      <div class="chip wide">Reply A</div><div class="chip wide">Reply B</div>
+    </div>
+    <div class="vrow"><span class="c-bad">No single right answer</span></div>
+    <div class="vrow"><span class="vl">Pairwise judge:</span> <span class="c-judge"><b>A ≻ B</b></span></div>
+  </div>
+
+  <div class="card st rise" data-from="1" style="--c:var(--pol); left:990px; top:190px; width:840px; height:600px;">
+    <div class="k">Verifier too sparse</div>
+    <div class="h">Cold-start reasoning</div>
+    <div class="vrow" style="margin-top:26px;"><span class="vl">Verifier (pass/fail), 8 wrong samples</span></div>
+    <div class="chips"><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div><div class="chip" style="background:#e4e0d6; color:var(--ink-faint);">0</div></div>
+    <div class="vrow sm c-bad">All tied ⇒ GRPO advantage = 0 ⇒ no update</div>
+    <div class="vrow" style="margin-top:22px;"><span class="vl">Pairwise judge (win rate)</span></div>
+    <div class="chips"><div class="chip" style="background:rgba(63,159,184,0.84); color:#fff;">.86</div><div class="chip" style="background:rgba(63,159,184,0.72); color:#fff;">.71</div><div class="chip" style="background:rgba(63,159,184,0.61); color:#fff;">.57</div><div class="chip" style="background:rgba(63,159,184,0.61); color:#fff;">.57</div><div class="chip" style="background:rgba(63,159,184,0.49); color:var(--ink);">.43</div><div class="chip" style="background:rgba(63,159,184,0.38); color:var(--ink);">.29</div><div class="chip" style="background:rgba(63,159,184,0.38); color:var(--ink);">.29</div><div class="chip" style="background:rgba(63,159,184,0.38); color:var(--ink);">.29</div></div>
+    <div class="vrow sm c-good">Still a ranking to learn from</div>
+  </div>
+
+  <div class="abs center st" data-from="2" style="top:830px; font-family:var(--display); font-style:italic; font-size:58px; line-height:1.3;">
+    A <b class="c-judge">pairwise judge</b> gives signal where a verifier is <b>missing</b> or <b>too sparse</b>.
+  </div>
+</section>
+
+<!-- =====================================================
+     TODAY / ROADMAP (data-on=1 highlights the current part)
+     ===================================================== -->
+<section class="slide rm-slide no-road" data-on="1" data-section="Part 1 · Self-Play">
+  <div class="ft" style="font-weight:700;">Today</div>
+  <div class="rm">
+    <div class="rmc c1" style="--c:var(--pol);"><div class="n">1</div><div class="h">Self-Play Preference Optimization (SPO)</div>
+      <div class="p">SPO · ICML 2024</div></div>
+    <div class="rma">⟶</div>
+    <div class="rmc c2" style="--c:var(--judge);"><div class="n">2</div><div class="h">Privileged Pairwise Judges</div>
+      <div class="p">SP3F · ACL 2026</div></div>
+    <div class="rma">⟶</div>
+    <div class="rmc c3" style="--c:var(--adv);"><div class="n">3</div><div class="h">Multi-Objective Judges</div>
+      <div class="p">PROSPER · NeurIPS 2026</div></div>
+  </div>
+</section>
+
+<!-- =====================================================
+     STANDARD RECIPE: TRAIN A REWARD MODEL (after "Today")
+     0: judge preferences · 1: reward-model arc draws in
+     ===================================================== -->
+<section class="slide s-setting colored no-road" data-stages="1">
+  <div class="ft"><span class="tag">Standard Recipe:</span> Train a Reward Model</div>
+  <div class="comp" style="top:150px;">Completion 1 ($\xi_1 \sim \pi \mid s_0$)</div>
+  <div class="grid">
+    <div class="tok w">Token 1<span class="m">($a_1 \in \mathcal{A}$)</span></div>
+    <div class="tok w">Token 2<span class="m">($a_2 \in \mathcal{A}$)</span></div>
+    <div class="tok w">Token 3<span class="m">($a_3 \in \mathcal{A}$)</span></div>
+    <div class="tok l">Token 1<span class="m">($a'_1 \in \mathcal{A}$)</span></div>
+    <div class="tok l">Token 2<span class="m">($a'_2 \in \mathcal{A}$)</span></div>
+    <div class="tok l">Token 3<span class="m">($a'_3 \in \mathcal{A}$)</span></div>
+  </div>
+  <div class="comp" style="top:832px;">Completion 2 ($\xi_2 \sim \pi \mid s_0$)</div>
+
+  <div class="tile q">?</div>
+  <div class="lbl" style="left:110px; top:700px;"><b>Prompt</b><br/><span style="font-size:52px">($s_0 \sim \rho_0$)</span></div>
+
+  <div class="tile pref"><img src="assets/ai_blue.svg" alt="LLM judge" /></div>
+  <div class="lbl c-judge" style="left:1528px; top:700px;">Preference<br/>$\xi_1 \succ \xi_2$</div>
+  <!-- reward model arc + logos (step 2 only, as in the draft) -->
+  <svg class="abs st rm-arc" data-from="1" style="left:1440px; top:370px; width:120px; height:420px;" viewBox="0 0 120 420" aria-hidden="true">
+    <defs><marker id="rh" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#f07a72"/></marker></defs>
+    <path d="M30,20 Q130,210 30,400" fill="none" stroke="#f07a72" stroke-width="12" marker-start="url(#rh)" marker-end="url(#rh)"/>
+  </svg>
+  <div class="abs st rise" data-from="1" style="left:1520px; top:260px; width:400px; text-align:center; font-family:var(--display); font-style:italic; font-weight:600; font-size:56px; color:var(--adv); line-height:1.1;">Train<br/>Reward Model</div>
+
+  </section>
+
+
+
+
+
+<!-- =====================================================
+     5. CONFLICTING PREFERENCES ARE THE NORM  (draft p.9 —
+     the draft's axes were empty; filled with the two
+     intransitivity plots from the PROSPER and SP3F papers)
+     ===================================================== -->
+<!-- steps: 0 nodes · 1–3 one edge + inequality each · 4 no reward fits · 5 cycle out, two plots in · 6 takeaway -->
+<section class="slide" id="cycSlide" data-stages="6">
+  <div class="ft">Judge Preferences Are Often <b>Cyclic</b></div>
+  <!-- step 5: two native plots replace the cycle graph. One judge each, values recovered exactly
+       from the papers' vector figures:
+       Instruction following, joint-check judge (Zhang, Zhang et al. '26; source PDF
+         PROSPER_ICLR/icml2026/fig/intransitivity_plot_intransitivity.pdf): 0, 21, 41, 61, 80, 86, 94
+       Multilingual reasoning, non-privileged judge (Sutawika, Swamy et al. '26, Fig. 5 dashed;
+         values are multiples of 1/32): 0, 21.9, 59.4, 78.1, 90.6, 96.9, 96.9 -->
+  <div class="abs st cplot" data-from="5" style="left:150px; top:160px; width:700px; text-align:center;">
+    <div style="font-family:var(--display); font-style:italic; font-weight:700; font-size:50px;">Instruction Following</div>
+    <svg viewBox="0 0 700 660" style="width:700px; height:660px;" role="img" aria-label="Instruction Following: percent of prompts whose pairwise judge preferences contain a cycle, versus number of responses compared per prompt, 0% at 2, 21% at 3, 41% at 4, 61% at 5, 80% at 6, 86% at 7, 94% at 8.">
+      <defs><mask id="cpMaskIF"><path class="cp-draw" d="M 150,520 L 230,428 L 310,340 L 390,252 L 470,168 L 550,142 L 630,106" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" pathLength="1"/></mask></defs>
+      <rect x="196" y="550" width="68" height="54" fill="#f8cfcc"/>
+      <line x1="120" y1="67" x2="120" y2="542" stroke="#1a1916" stroke-width="2"/>
+      <line x1="120" y1="542" x2="660" y2="542" stroke="#1a1916" stroke-width="2"/>
+      <line x1="120" x2="112" y1="520" y2="520" stroke="#1a1916" stroke-width="2"/><text x="104" y="531" text-anchor="end" font-family="Source Serif 4" font-size="32">0</text><line x1="120" x2="112" y1="432" y2="432" stroke="#1a1916" stroke-width="2"/><text x="104" y="443" text-anchor="end" font-family="Source Serif 4" font-size="32">20</text><line x1="120" x2="112" y1="344" y2="344" stroke="#1a1916" stroke-width="2"/><text x="104" y="355" text-anchor="end" font-family="Source Serif 4" font-size="32">40</text><line x1="120" x2="112" y1="256" y2="256" stroke="#1a1916" stroke-width="2"/><text x="104" y="267" text-anchor="end" font-family="Source Serif 4" font-size="32">60</text><line x1="120" x2="112" y1="168" y2="168" stroke="#1a1916" stroke-width="2"/><text x="104" y="179" text-anchor="end" font-family="Source Serif 4" font-size="32">80</text><line x1="120" x2="112" y1="80" y2="80" stroke="#1a1916" stroke-width="2"/><text x="104" y="91" text-anchor="end" font-family="Source Serif 4" font-size="32">100</text><text x="150" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">2</text><text x="230" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">3</text><text x="310" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">4</text><text x="390" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">5</text><text x="470" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">6</text><text x="550" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">7</text><text x="630" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">8</text><text transform="translate(34 300) rotate(-90)" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="40">% of Prompts with a Cycle</text>
+      <text x="390" y="648" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="40"># of Responses Compared</text>
+      <polyline points="150,520 230,428 310,340 390,252 470,168 550,142 630,106" fill="none" stroke="#e88a3c" stroke-width="6" stroke-dasharray="12 10" mask="url(#cpMaskIF)"/>
+      <circle class="pt" style="transition-delay:0.15s" cx="150" cy="520" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.35s" cx="230" cy="428" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.55s" cx="310" cy="340" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.75s" cx="390" cy="252" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.95s" cx="470" cy="168" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:1.15s" cx="550" cy="142" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:1.35s" cx="630" cy="106" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/>
+      <g class="pt" style="transition-delay:.4s"><rect x="246" y="442" width="150" height="54" rx="27" fill="#f8d8d6"/><text x="321" y="480" text-anchor="middle" font-size="30">🪨✂️📝</text></g>
+    </svg>
+  </div>
+  <div class="abs st cplot" data-from="5" style="left:1000px; top:160px; width:700px; text-align:center;">
+    <div style="font-family:var(--display); font-style:italic; font-weight:700; font-size:50px;">Multilingual Reasoning</div>
+    <svg viewBox="0 0 700 660" style="width:700px; height:660px;" role="img" aria-label="Multilingual Reasoning: percent of prompts whose pairwise judge preferences contain a cycle, versus number of responses compared per prompt, 0% at 2, 21.9% at 3, 59.4% at 4, 78.1% at 5, 90.6% at 6, 96.9% at 7, 96.9% at 8.">
+      <defs><mask id="cpMaskML"><path class="cp-draw" d="M 150,520 L 230,424 L 310,259 L 390,176 L 470,121 L 550,94 L 630,94" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" pathLength="1"/></mask></defs>
+      <rect x="196" y="550" width="68" height="54" fill="#f8cfcc"/>
+      <line x1="120" y1="67" x2="120" y2="542" stroke="#1a1916" stroke-width="2"/>
+      <line x1="120" y1="542" x2="660" y2="542" stroke="#1a1916" stroke-width="2"/>
+      <line x1="120" x2="112" y1="520" y2="520" stroke="#1a1916" stroke-width="2"/><text x="104" y="531" text-anchor="end" font-family="Source Serif 4" font-size="32">0</text><line x1="120" x2="112" y1="432" y2="432" stroke="#1a1916" stroke-width="2"/><text x="104" y="443" text-anchor="end" font-family="Source Serif 4" font-size="32">20</text><line x1="120" x2="112" y1="344" y2="344" stroke="#1a1916" stroke-width="2"/><text x="104" y="355" text-anchor="end" font-family="Source Serif 4" font-size="32">40</text><line x1="120" x2="112" y1="256" y2="256" stroke="#1a1916" stroke-width="2"/><text x="104" y="267" text-anchor="end" font-family="Source Serif 4" font-size="32">60</text><line x1="120" x2="112" y1="168" y2="168" stroke="#1a1916" stroke-width="2"/><text x="104" y="179" text-anchor="end" font-family="Source Serif 4" font-size="32">80</text><line x1="120" x2="112" y1="80" y2="80" stroke="#1a1916" stroke-width="2"/><text x="104" y="91" text-anchor="end" font-family="Source Serif 4" font-size="32">100</text><text x="150" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">2</text><text x="230" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">3</text><text x="310" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">4</text><text x="390" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">5</text><text x="470" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">6</text><text x="550" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">7</text><text x="630" y="588" text-anchor="middle" font-family="Source Serif 4" font-size="32">8</text>
+      <text x="390" y="648" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="40"># of Responses Compared</text>
+      <polyline points="150,520 230,424 310,259 390,176 470,121 550,94 630,94" fill="none" stroke="#e88a3c" stroke-width="6" stroke-dasharray="12 10" mask="url(#cpMaskML)"/>
+      <circle class="pt" style="transition-delay:0.15s" cx="150" cy="520" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.35s" cx="230" cy="424" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.55s" cx="310" cy="259" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.75s" cx="390" cy="176" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:0.95s" cx="470" cy="121" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:1.15s" cx="550" cy="94" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/><circle class="pt" style="transition-delay:1.35s" cx="630" cy="94" r="13" fill="#ffffff" stroke="#e88a3c" stroke-width="5"/>
+      <g class="pt" style="transition-delay:.4s"><rect x="246" y="438" width="150" height="54" rx="27" fill="#f8d8d6"/><text x="321" y="476" text-anchor="middle" font-size="30">🪨✂️📝</text></g>
+    </svg>
+  </div>
+  <!-- right: rock → scissors → paper → rock, built one edge per step (arrow X→Y: judge prefers X) -->
+  <div class="abs st cycbox" data-upto="4" style="top:150px; width:940px;">
+    <svg id="cycViz" viewBox="0 0 940 560" style="width:940px; height:560px;" role="img" aria-label="Preference cycle: the judge prefers rock to scissors, scissors to paper, and paper to rock.">
+      <defs><marker id="cvR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#a8201a"/></marker></defs>
+      <line class="cyc-edge-hot st" data-from="1" x1="496" y1="125" x2="606" y2="315" stroke="#a8201a" stroke-width="8" marker-end="url(#cvR)"/>
+      <line class="cyc-edge-hot st" data-from="2" x1="583" y1="365" x2="363" y2="365" stroke="#a8201a" stroke-width="8" marker-end="url(#cvR)"/>
+      <line class="cyc-edge-hot st" data-from="3" x1="331" y1="320" x2="441" y2="130" stroke="#a8201a" stroke-width="8" marker-end="url(#cvR)"/>
+      <circle cx="470" cy="80" r="52" fill="#ffffff" stroke="#a8201a" stroke-width="5"/>
+      <text x="470" y="100" text-anchor="middle" font-size="58">🪨</text>
+      <circle cx="635" cy="365" r="52" fill="#ffffff" stroke="#a8201a" stroke-width="5"/>
+      <text x="635" y="385" text-anchor="middle" font-size="58">✂️</text>
+      <circle cx="305" cy="365" r="52" fill="#ffffff" stroke="#a8201a" stroke-width="5"/>
+      <text x="305" y="385" text-anchor="middle" font-size="58">📝</text>
+    </svg>
+    <div class="cyc-text"><span class="c-bad" style="font-weight:700;"><span class="st" data-from="1">🪨<span style="font-family:'Times New Roman',serif; padding:0 10px;">≻</span>✂️</span><span class="st" data-from="2"><span style="font-family:'Times New Roman',serif; padding:0 10px;">≻</span>📝</span><span class="st" data-from="3"><span style="font-family:'Times New Roman',serif; padding:0 10px;">≻</span>🪨</span></span><br/><span class="st" data-from="4">no reward fits: <span class="c-bad">r(🪨) &gt; r(✂️) &gt; r(📝) &gt; r(🪨)</span></span></div>
+  </div>
+  <div class="abs center st" data-from="5" data-upto="5" style="top:890px; font-family:var(--display); font-style:italic; font-size:38px; color:var(--ink-soft);">For each prompt: sample <i>N</i> responses, ask the judge about <b style="color:var(--ink)">every pair</b>, and check whether the preferences form a <b class="c-bad">cycle</b>.</div>
+  <div class="chartnote st" data-from="6" style="bottom:110px;">With 8 responses, most prompts contain a cycle, which is <b>not consistent with any scalar reward function</b>.</div>
+  <div class="cite st" data-from="5">[Zhang, Zhang et al. ’26; Sutawika, Swamy et al. ’26]</div>
+</section>
+
+
+
+
+
+
+
+
+
+<!-- =====================================================
+     IDEA: TREAT IT AS A GAME
+     0: subtitle · 1: policy · 2: opponent · 3: judge + arrows · 4: payoff · 5: opponent = a copy of the policy (self-play)
+     ===================================================== -->
+<section class="slide" data-stages="5">
+  <div class="ft"><span class="tag">Idea:</span> Treat It as a <b>Game</b></div>
+  <div class="abs center st rise" data-from="0" style="top:165px; font-family:var(--display); font-style:italic; font-size:48px; color:var(--ink-soft);">Let responses <b style="color:var(--ink)">compete</b>, with the judge as referee.</div>
+  <svg class="abs st" data-from="3" style="left:0; top:0; width:1920px; height:1080px;" viewBox="0 0 1920 1080" aria-hidden="true">
+    <defs><marker id="gmA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#1a1916"/></marker></defs>
+    <line x1="560" y1="440" x2="790" y2="440" stroke="#1a1916" stroke-width="6" marker-end="url(#gmA)"/>
+    <line x1="1360" y1="440" x2="1130" y2="440" stroke="#1a1916" stroke-width="6" marker-end="url(#gmA)"/>
+  </svg>
+  <div class="abs st rise" data-from="1" style="left:250px; top:330px; width:320px; text-align:center;">
+    <img src="assets/ai_orange.svg" alt="Our policy" style="width:200px;" />
+    <div style="font-family:var(--display); font-style:italic; font-size:48px; margin-top:10px;"><b class="c-pol">Policy</b> $\pi$</div>
+    <div style="font-family:var(--display); font-style:italic; font-size:40px; color:var(--ink-soft);">answers $\xi$</div>
+  </div>
+  <div class="abs st rise" data-from="3" style="left:740px; top:330px; width:440px; text-align:center;">
+    <div style="font-family:var(--display); font-style:italic; font-size:190px; line-height:1; position:relative; display:inline-block;">𝒫<img src="assets/ai_blue.svg" alt="" style="position:absolute; right:-36px; bottom:6px; width:78px;" /></div>
+    <div style="font-family:var(--display); font-style:italic; font-size:44px; margin-top:6px;" class="c-judge"><b>Judge:</b> which is better?</div>
+  </div>
+  <div class="abs st rise" data-from="2" style="left:1350px; top:330px; width:320px; text-align:center;">
+    <div style="position:relative; width:200px; height:200px; margin:0 auto;">
+      <img class="st abs" data-upto="4" src="assets/ai_red.svg" alt="Opponent policy" style="left:0; top:0; width:200px;" />
+      <img class="st abs" data-from="5" src="assets/ai_orange.svg" alt="A copy of our policy" style="left:0; top:0; width:200px;" />
+    </div>
+    <div style="font-family:var(--display); font-style:italic; font-size:48px; margin-top:10px; position:relative; height:62px;">
+      <span class="st abs center" data-upto="4"><b class="c-adv">Opponent</b> $\pi'$</span>
+      <span class="st abs center" data-from="5"><b class="c-pol">A copy of $\pi$</b></span>
+    </div>
+    <div style="font-family:var(--display); font-style:italic; font-size:40px; color:var(--ink-soft);">answers $\xi'$</div>
+  </div>
+  <div class="abs center st rise" data-from="4" style="top:700px; font-family:var(--display); font-style:italic; font-size:54px;">Payoff = how often the judge prefers your answer: $\Pr[\xi \succ \xi']$</div>
+  <div class="abs center st" data-from="5" style="top:810px; font-family:var(--display); font-style:italic; font-size:54px; line-height:1.35;">
+    <b class="c-pol">Self-play:</b> learning to beat the current model in this game.
+  </div>
+</section>
+
+<!-- =====================================================
+     SELF-PLAY PREFERENCE OPTIMIZATION (SPO): loop diagram built step by step
+     0: policy · 1: sample · 2: judge compares · 3: reward = win rate · 4: RL update, repeat
+     ===================================================== -->
+<section class="slide loop" data-stages="4">
+  <div class="ft"><span class="c-pol"><b>Self-Play</b></span> Preference Optimization (SPO)</div>
+  <svg viewBox="0 0 800 820" style="left:180px; top:190px; width:740px; height:760px;" role="img" aria-label="Self-play loop: sample two completions from the policy, a pairwise LLM judge picks a winner, the winner gets reward 1 and the loser 0 (reward equals win rate), and the policy is updated by RL.">
+    <defs><marker id="lh" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#1a1916"/></marker></defs>
+    <g class="st" data-from="1"><text class="t" x="400" y="60" text-anchor="middle" font-size="64" font-style="normal" font-family="Times New Roman">(ξ₁, ξ₂)</text></g>
+    <g class="st" data-from="1"><path d="M200,190 Q400,40 610,170" fill="none" stroke="#1a1916" stroke-width="12" marker-end="url(#lh)"/></g>
+    <g class="st" data-from="1"><text class="t" x="400" y="170" text-anchor="middle" font-size="40" fill="#8a857c">(Sampling)</text></g>
+    <image href="assets/ai_orange.svg" x="140" y="220" width="110" height="110"/>
+    <text x="265" y="292" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="46" fill="#e88a3c">Policy π</text>
+    <g class="st" data-from="4"><circle cx="195" cy="430" r="52" fill="#1a1916"/><path d="M195,460 L195,405 M172,425 L195,400 L218,425" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round"/></g>
+    <g class="st" data-from="4"><text class="t" x="270" y="445" font-size="42" fill="#8a857c">(RL)</text></g>
+    <g class="st" data-from="3"><text x="195" y="575" text-anchor="middle" font-family="Times New Roman" font-style="italic" font-size="60" fill="#2f7a3b">r(ξ₁) = 1</text></g>
+    <g class="st" data-from="3"><text x="195" y="645" text-anchor="middle" font-family="Times New Roman" font-style="italic" font-size="60" fill="#f07a72">r(ξ₂) = 0</text></g>
+    <g class="st" data-from="2"><rect x="520" y="240" width="250" height="100" rx="50" fill="#ffffff" stroke="#1a1916" stroke-width="6"/></g>
+    <g class="st" data-from="2"><path d="M560,336 L540,385 L600,338" fill="#ffffff" stroke="#1a1916" stroke-width="6" stroke-linejoin="round"/></g>
+    <g class="st" data-from="2"><text x="645" y="308" text-anchor="middle" font-family="Times New Roman" font-style="italic" font-size="54">ξ₁ ≻ ξ₂</text></g>
+    <g class="st" data-from="2"><text x="630" y="520" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="190">𝒫</text></g>
+    <g class="st" data-from="2"><image href="assets/ai_blue.svg" x="660" y="460" width="70" height="70"/></g>
+    <g class="st" data-from="2"><text class="t" x="640" y="600" text-anchor="middle" font-size="44" fill="#8a857c">(Pairwise</text></g>
+    <g class="st" data-from="2"><text class="t" x="640" y="650" text-anchor="middle" font-size="44" fill="#8a857c">Preference)</text></g>
+    <g class="st" data-from="3"><path d="M610,700 Q400,840 210,720" fill="none" stroke="#1a1916" stroke-width="12" marker-end="url(#lh)"/></g>
+    <g class="st" data-from="3"><text class="t" x="410" y="740" text-anchor="middle" font-size="40" fill="#8a857c">(r = Win Rate)</text></g>
+  </svg>
+  <div class="abs" style="left:1040px; top:175px; font-family:var(--display); font-style:italic; font-size:44px; color:var(--ink-soft);">Each round:</div>
+  <div class="abs spo-steps" style="left:1040px; top:250px; width:800px;">
+    <div class="st rise spo-step" data-from="1" style="--c:var(--pol);"><span class="n">1</span><div><b>Sample</b> answers from the current policy</div></div>
+    <div class="st rise spo-step" data-from="2" style="--c:var(--judge);"><span class="n">2</span><div><b>Judge</b> compares answers in pairs</div></div>
+    <div class="st rise spo-step" data-from="3" style="--c:var(--good);"><span class="n">3</span><div><b>Reward</b> each answer by its win rate</div></div>
+    <div class="st rise spo-step" data-from="4" style="--c:var(--ink);"><span class="n">4</span><div><b>Update</b> the policy with RL (PPO, GRPO, …), repeat</div></div>
+  </div>
+  <div class="cite">[Swamy et al. ’24]</div>
+</section>
+
+<!-- =====================================================
+     WHY IT WORKS: THE MINIMAX GUARANTEE (single theory slide)
+     0: min over π′ (worst case) · 1: + max over π · 2: + π_MW = arg · 3: theorem · 4: one LLM, not two
+     ===================================================== -->
+<section class="slide" data-stages="4">
+  <div class="ft">The <b>Minimax</b> Guarantee</div>
+  <div class="abs center st" data-from="0" data-upto="0" style="top:150px; font-size:80px;">
+    \[ \phantom{\pi_{\text{MW}} = \arg{\color{#e88a3c}\max_{\pi}}}\ {\color{#f07a72}\min_{\pi'}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+  <div class="abs center st" data-from="1" data-upto="1" style="top:150px; font-size:80px;">
+    \[ \phantom{\pi_{\text{MW}} = \arg}{\color{#e88a3c}\max_{\pi}}\ {\color{#f07a72}\min_{\pi'}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+  <div class="abs center st" data-from="2" style="top:150px; font-size:80px;">
+    \[ \pi_{\text{MW}} = \arg{\color{#e88a3c}\max_{\pi}}\ {\color{#f07a72}\min_{\pi'}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+  <div class="abs center st" data-from="0" data-upto="0" style="top:475px; font-family:var(--display); font-style:italic; font-size:48px;"><b class="c-adv">Worst-case opponent:</b> given your LM <span class="c-pol">$\pi$</span>, the opponent <span class="c-adv">$\pi'$</span> is picked to beat it.</div>
+  <div class="abs center st" data-from="1" data-upto="1" style="top:475px; font-family:var(--display); font-style:italic; font-size:48px;"><b class="c-pol">Maximize</b> it: find the policy whose worst case is best.</div>
+  <div class="abs center st" data-from="2" style="top:475px; font-family:var(--display); font-style:italic; font-size:48px;">The <b>Minimax Winner</b>: the policy that is hardest to beat <span class="c-soft">(rock-paper-scissors: 1/3 each)</span></div>
+  <div class="card st rise" data-from="3" style="--c:var(--pol); left:200px; right:200px; top:575px;">
+    <div class="k">Theorem (informal)</div>
+    <div class="b" style="color:var(--ink); font-size:36px;">Under standard <b>no-regret learning</b> assumptions, SPO <b>converges to the Minimax Winner</b>.</div>
+  </div>
+  <div class="abs st" data-from="4" style="left:200px; right:200px; top:790px; display:flex; align-items:center; gap:36px;">
+    <div style="flex:none; display:flex; align-items:center; gap:10px;">
+      <img src="assets/ai_orange.svg" alt="" style="width:96px;" />
+      <span style="position:relative; display:inline-block; width:96px; height:96px;">
+        <img src="assets/ai_red.svg" alt="" style="width:96px; opacity:.35;" />
+        <svg viewBox="0 0 100 100" style="position:absolute; left:0; top:0; width:96px; height:96px;" aria-hidden="true"><line x1="10" y1="10" x2="90" y2="90" stroke="#a8201a" stroke-width="10" stroke-linecap="round"/><line x1="90" y1="10" x2="10" y2="90" stroke="#a8201a" stroke-width="10" stroke-linecap="round"/></svg>
+      </span>
+    </div>
+    <div style="font-family:var(--display); font-style:italic; font-size:46px; line-height:1.3;">
+      We solve a <b>two-player game</b> while training <b>one LLM</b>.<br/>
+      <span class="c-soft">No adversarial training against a second model.</span>
+    </div>
+  </div>
+  <div class="cite">[Swamy et al. ’24]</div>
+</section>
+
+
+<!-- =====================================================
+     IMPACT: Direct Nash Optimization (Microsoft), AlpacaEval 2.0
+     Figure: arXiv 2404.03715 (Rosset et al. '24), Figures/dno-figure.pdf
+     ===================================================== -->
+<section class="slide no-road" data-stages="1">
+  <div class="ft"><b>Impact:</b> <span class="c-judge">Self-Play in Practice</span></div>
+  <div class="abs center reveal" style="top:150px; font-family:var(--display); font-style:italic; font-weight:600; font-size:54px;">AlpacaEval 2.0 <span class="c-soft" style="font-weight:400;">(win rate vs. GPT-4-Turbo)</span></div>
+  <img class="abs reveal d2" src="assets/dno_alpacaeval_hd.png" alt="AlpacaEval 2.0 length-controlled and raw win rates. Orca-2.5 + DNO (7B) is first in raw win rate at about 34% and fourth in length-controlled win rate at about 33%, behind Claude 3 Opus, GPT-4 0314 and Claude 3 Sonnet." style="left:110px; top:240px; width:1700px;" />
+  <!-- click 1: orange outlines on the two DNO bars (positions measured from the figure) + "built on SPO" tag -->
+  <div class="abs st rise" data-from="1" style="left:370px; top:396px; width:68px; height:254px; border:6px solid var(--pol); border-radius:10px;"></div>
+  <div class="abs st rise" data-from="1" style="left:1033px; top:356px; width:68px; height:298px; border:6px solid var(--pol); border-radius:10px;"></div>
+  <div class="abs st rise" data-from="1" style="left:1112px; top:292px; background:var(--pol); color:#fff; border-radius:999px; padding:6px 24px; font-family:var(--display); font-style:italic; font-weight:700; font-size:38px;">← DNO: built on SPO</div>
+  <div class="abs reveal d3" style="left:110px; right:110px; top:870px; display:flex; align-items:center; gap:40px;">
+    <img src="assets/logo_microsoft.png" alt="Microsoft" style="width:170px; flex:none;" />
+    <div style="font-family:var(--display); font-style:italic; font-size:44px; line-height:1.3;">
+      <b>Direct Nash Optimization</b>, built on <b class="c-pol">SPO</b>: a <b>7B</b> model (Orca-2.5), the first 7B to pass <b>30%</b> on both win rates.
+    </div>
+  </div>
+  <div class="cite" style="bottom:20px;">[Rosset et al. ’24]</div>
+</section>
+
+<!-- =====================================================
+     TODAY / ROADMAP (data-on=2 highlights the current part)
+     ===================================================== -->
+<section class="slide rm-slide no-road" data-on="2" data-section="Part 2 · Privileged Judges">
+  <div class="ft" style="font-weight:700;">Today</div>
+  <div class="rm">
+    <div class="rmc c1" style="--c:var(--pol);"><div class="n">1</div><div class="h">Self-Play Preference Optimization (SPO)</div>
+      <div class="p">SPO · ICML 2024</div></div>
+    <div class="rma">⟶</div>
+    <div class="rmc c2" style="--c:var(--judge);"><div class="n">2</div><div class="h">Privileged Pairwise Judges</div>
+      <div class="p">SP3F · ACL 2026</div></div>
+    <div class="rma">⟶</div>
+    <div class="rmc c3" style="--c:var(--adv);"><div class="n">3</div><div class="h">Multi-Objective Judges</div>
+      <div class="p">PROSPER · NeurIPS 2026</div></div>
+  </div>
+</section>
+
+<!-- PARKED (removed from the deck for now): "Intuition: Judging Is Easier Than Solving".
+     Kept inside <template> so it does not render; move it back out to restore. -->
+<template id="parked-intuition">
+<!-- =====================================================
+     INTUITION FOR SP3F (picture-first build-up before the low-resource slide)
+     0: generation–verification gap · 1: translation ≫ reasoning · 2: judge + English reference · 3: takeaway
+     ===================================================== -->
+<section class="slide" data-stages="3">
+  <div class="ft"><span class="tag">Intuition:</span> Judging Is Easier Than Solving</div>
+
+  <!-- 1: generate (hard) vs verify (easy) -->
+  <div class="card st rise ivis" data-from="0" style="--c:var(--judge); left:90px;">
+    <div class="k">Generation–verification gap</div>
+    <div class="pics">
+      <div class="pic"><div class="em">✍️</div><div class="cap c-bad">generate</div><div class="tag2 bad">hard</div></div>
+      <div class="gt2" style="font-size:44px; font-family:var(--display); font-style:italic;">vs.</div>
+      <div class="pic"><div class="em">✅</div><div class="cap c-good">verify</div><div class="tag2 good">easy</div></div>
+    </div>
+  </div>
+
+  <!-- 2: translation (solved) vs reasoning in Swahili (hard) -->
+  <div class="card st rise ivis" data-from="1" style="--c:#8064a2; left:688px;">
+    <div class="k">Translation ≫ reasoning</div>
+    <div class="pics">
+      <div class="pic"><div class="em" style="font-size:72px;">🇬🇧<span style="font-size:56px; color:var(--ink-faint);">⇄</span>🇹🇿</div><div class="cap c-good">translate</div><div class="tag2 good">easy</div></div>
+      <div class="gt2" style="font-size:44px; font-family:var(--display); font-style:italic;">vs.</div>
+      <div class="pic"><div class="em" style="font-size:72px;">🇹🇿🧠</div><div class="cap c-bad">reason</div><div class="tag2 bad">hard</div></div>
+    </div>
+  </div>
+
+  <!-- 3: judge compares two Swahili answers against the English reference -->
+  <div class="card st rise ivis" data-from="2" style="--c:var(--pol); left:1286px;">
+    <div class="k">Privileged information</div>
+    <svg viewBox="0 0 470 440" style="position:absolute; left:38px; top:60px; width:470px; height:440px;" aria-label="The judge compares answers A and A-prime against an English reference.">
+      <defs><marker id="ivA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#3f9fb8"/></marker></defs>
+      <rect x="125" y="10" width="220" height="80" rx="16" fill="#ffffff" stroke="#3f9fb8" stroke-width="5"/>
+      <text x="235" y="62" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="40">🇬🇧 reference</text>
+      <path d="M235,92 L235,150" stroke="#3f9fb8" stroke-width="6" marker-end="url(#ivA)"/>
+      <image href="assets/ai_blue.svg" x="190" y="160" width="90" height="90"/>
+      <text x="235" y="290" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="36" fill="#3f9fb8">judge</text>
+      <rect x="40" y="320" width="150" height="76" rx="38" fill="#ffffff" stroke="#1a1916" stroke-width="4"/>
+      <text x="115" y="370" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="40" fill="#f07a72">🇹🇿 A</text>
+      <rect x="280" y="320" width="150" height="76" rx="38" fill="#ffffff" stroke="#1a1916" stroke-width="4"/>
+      <text x="355" y="370" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="40" fill="#f07a72">🇹🇿 A′</text>
+      <text x="235" y="370" text-anchor="middle" font-family="Times New Roman" font-size="44">≻ ?</text>
+    </svg>
+    <div class="tag2 good" style="position:absolute; left:0; right:0; bottom:22px; margin:0 auto; width:max-content;">reliable judge</div>
+  </div>
+
+  <!-- 3: takeaway, as two icon rows -->
+  <div class="abs st" data-from="3" style="left:0; right:0; top:800px; display:flex; justify-content:center; gap:90px; font-family:var(--display); font-style:italic; font-size:50px;">
+    <div style="display:flex; align-items:center; gap:20px;"><img src="assets/ai_orange.svg" alt="Policy" style="width:80px;" /> <b class="c-bad">reason</b> in 🇹🇿</div>
+    <div style="display:flex; align-items:center; gap:20px;"><img src="assets/ai_blue.svg" alt="Judge" style="width:80px;" /> <b class="c-good">compare</b> to 🇬🇧</div>
+  </div>
+</section>
+</template>
+
+<!-- =====================================================
+     12. LOW-RESOURCE LANGUAGE REASONING  (draft pp.20–22)
+     0: English slice · 1: unknown/code + all other languages (Llama 2, Table 10) · 2: user asks in Swahili · 3: policy answers ??? · 4: cold-start note · 5: judge compares A vs A′ · 6: + privileged English reference
+     Pie: Llama 2 pretraining language distribution (Touvron et al. '23, Table 10; fastText LID, threshold 0.5).
+     ===================================================== -->
+<section class="slide" data-stages="6">
+  <div class="ft" style="font-weight:400">Low Resource Language Reasoning via <span class="c-pol"><b>Self-Play</b></span></div>
+
+  <div class="st layer" data-upto="4">
+    <div class="pie" id="langPie" style="width:600px; height:600px; top:150px; transition:left .7s var(--ease);">
+      <svg viewBox="0 0 100 100" style="position:absolute; inset:0; width:600px; height:600px; transform:rotate(-90deg);" aria-label="Llama 2 pretraining data by language: English 89.7%, unknown including code 8.4%, all other languages together 1.9%."><circle class="st sl" data-from="0" cx="50" cy="50" r="25" fill="none" stroke="#4372ad" stroke-width="50" pathLength="100" stroke-dashoffset="0" style="--p:89.7; transition-delay:0.00s;"/><circle class="st sl" data-from="1" cx="50" cy="50" r="25" fill="none" stroke="#b9b3a6" stroke-width="50" pathLength="100" stroke-dashoffset="-89.7" style="--p:8.38; transition-delay:0.15s;"/><circle class="st sl" data-from="1" cx="50" cy="50" r="25" fill="none" stroke="#f6827a" stroke-width="50" pathLength="100" stroke-dashoffset="-98.08" style="--p:1.92; transition-delay:0.75s;"/></svg>
+      <img src="assets/globe.svg" alt="" style="position:absolute; left:170px; top:170px; width:260px; height:260px;" />
+    </div>
+    <div class="legend" id="langLegend" style="top:790px; grid-template-columns: repeat(3, auto); column-gap:44px; font-size:40px; transition:left .7s var(--ease);">
+      <span class="st" data-from="0" style="--c:#4372ad; transition-delay:0.00s;">English 89.7%</span><span class="st" data-from="1" style="--c:#b9b3a6; transition-delay:0.15s;">Unknown, incl. code 8.4%</span><span class="st" data-from="1" style="--c:#f6827a; transition-delay:0.75s;">All other languages 1.9%</span>
+    </div>
+  </div>
+  <div class="abs center st" data-from="1" data-upto="1" style="top:868px; font-family:var(--display); font-style:italic; font-size:40px;">Chinese <b>0.13%</b> · Spanish <b>0.13%</b> · Swahili, Bengali: <b class="c-bad">&lt; 0.005%</b></div>
+  <div class="abs center st" data-upto="1" style="top:945px; font-family:var(--display); font-style:italic; font-size:38px; color:var(--ink-soft);">Llama 2 pretraining data by language <span style="color:var(--ink-faint)">[Touvron et al. ’23]</span></div>
+
+  <!-- steps 2–4: user asks in Swahili · policy answers ??? · cold-start note -->
+  <div class="st layer" data-from="2" data-upto="4">
+    <svg class="abs st" data-from="2" style="left:1000px; top:470px; width:170px; height:170px;" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="#1a1916"/><path d="M25,50 H72 M55,33 L72,50 L55,67" stroke="#fff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg class="abs st" data-from="2" style="left:1280px; top:360px; width:170px; height:170px;" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="#1a1916"/><circle cx="50" cy="38" r="15" fill="#fff"/><path d="M24,76 Q50,48 76,76 Z" fill="#fff"/></svg>
+    <div class="bubble tail-bl st rise" data-from="2" style="left:1420px; top:160px; width:380px; height:170px;">Q in Swahili</div>
+    <div class="bubble tail-br st rise" data-from="3" style="left:1420px; top:540px; width:380px; height:170px;">A: ???</div>
+    <img class="abs st" data-from="3" src="assets/ai_orange.svg" alt="Policy" style="left:1690px; top:760px; width:180px;" />
+    <div class="note st rise" data-from="4" style="left:820px; top:800px; width:840px; font-size:50px; line-height:1.25; color:var(--crimson);"><b>Cold start problem with low-resource languages:</b> the model is rarely right, so pass/fail rewards rarely provide signals.</div>
+  </div>
+
+  <!-- step 5: privileged pairwise judge compares two of the policy's answers -->
+  <div class="st layer" data-from="5">
+    <svg class="abs" style="left:450px; top:370px; width:170px; height:170px;" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="#1a1916"/><circle cx="50" cy="38" r="15" fill="#fff"/><path d="M24,76 Q50,48 76,76 Z" fill="#fff"/></svg>
+    <div class="bubble tail-bl" style="left:600px; top:170px; width:370px; height:170px;">Q in Swahili</div>
+    <div class="abs" style="left:900px; top:330px; font-family:var(--display); font-style:italic; font-size:200px; line-height:1;">𝒫</div>
+    <img class="abs" src="assets/ai_blue.svg" alt="Pairwise judge" style="left:1000px; top:460px; width:76px;" />
+    <div class="abs" style="left:630px; top:380px; width:260px; text-align:right; font-family:var(--display); font-style:italic; line-height:1.15;">
+      <div class="c-judge" style="font-weight:700; font-size:50px;">Judge</div>
+      <div style="font-size:46px;">A <span style="font-family:'Times New Roman',serif;">≻</span> A′ ?</div>
+    </div>
+    <div class="bubble tail-br" style="left:600px; top:555px; width:370px; height:165px;">A: ???</div>
+    <div class="bubble tail-bl" style="left:1040px; top:555px; width:370px; height:165px;">A′</div>
+    <img class="abs" src="assets/ai_orange.svg" alt="Policy" style="left:925px; top:785px; width:180px;" />
+  </div>
+  <!-- step 6: the privileged English reference feeds the judge -->
+  <div class="st layer" data-from="6">
+    <div class="abs" style="left:1300px; top:200px; width:440px; height:150px; background:var(--paper); border:6px solid var(--judge); border-radius:22px;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; font-family:var(--display); font-style:italic;">
+      <div style="font-size:30px; letter-spacing:.06em; color:var(--judge); font-style:normal; font-family:var(--mono);">PRIVILEGED INFO</div>
+      <div style="font-size:46px;"><b>English reference answer</b></div>
+    </div>
+    <svg class="abs" style="left:1080px; top:280px; width:240px; height:160px;" viewBox="0 0 240 160" aria-hidden="true">
+      <defs><marker id="refA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#3f9fb8"/></marker></defs>
+      <path class="ref-draw" d="M215,20 Q120,40 30,130" fill="none" stroke="#3f9fb8" stroke-width="10" stroke-linecap="round" marker-end="url(#refA)"/>
+    </svg>
+    <div class="abs" style="left:1300px; top:375px; width:560px; font-family:var(--display); font-style:italic; font-size:38px; line-height:1.3; color:#4b6fae;">
+      Only the <b>judge</b> sees it: it can rank two answers <b>even when neither is right</b>.
+    </div>
+  </div>
+  <div class="cite st" data-from="5">[Sutawika, Swamy et al. ’26]</div>
+
+</section>
+
+<!-- =====================================================
+     SP3F RECIPE: two stages (paper §2, Fig. 2, Eq. 2–3) · 0: stage 1 · 1: stage 2 card · 2: sample · 3: judge · 4: reward · 5: formula, judge term only · 6: + verifiable term · 7: verifier components ("Why" line commented out)
+     ===================================================== -->
+<section class="slide" data-stages="7">
+  <div class="ft" style="font-size:74px;"><b>S</b>elf-<b>P</b>lay with <b>P</b>rivileged <b>P</b>airwise <b>F</b>eedback (SP3F)</div>
+  <div class="card st rise" data-from="0" style="--c:#4ba9c3; left:90px; top:190px; width:520px; height:600px;">
+    <div class="k">Stage 1 · SFT</div>
+    <div class="h">Fine-tune on translated traces</div>
+    <div class="b" style="font-size:34px; margin-top:26px;">Translate English math problems and their reference solutions into <b>18 languages</b>, then fine-tune on them.</div>
+    <!-- <div class="b st rise" data-from="1" style="font-size:34px; color:var(--ink); margin-top:26px;"><b>Why:</b> raises the odds of a correct answer, so RL has something to learn from.</div> -->
+  </div>
+  <div class="card st rise" data-from="1" style="--c:var(--pol); left:650px; top:190px; width:1180px; height:600px;">
+    <div class="k">Stage 2 · RL (GRPO)</div>
+    <div class="h">Reward = verifiable + privileged judge win rate</div>
+    <div style="display:flex; align-items:center; gap:18px; margin-top:24px; font-family:var(--display); font-size:38px; text-align:center; line-height:1.15;">
+      <div class="st rise" data-from="2" style="flex:1; background:#fdf0e3; border-radius:14px; padding:18px 10px;"><b>Sample</b><br/><i>N</i> = 8 answers</div><div class="st" data-from="3" style="font-size:48px;">→</div>
+      <div class="st rise" data-from="3" style="flex:1.3; background:#e1f0f4; border-radius:14px; padding:18px 10px;"><b>Judge every pair</b><br/>sees the English reference</div><div class="st" data-from="4" style="font-size:48px;">→</div>
+      <div class="st rise" data-from="4" style="flex:1; background:#dcefd9; border-radius:14px; padding:18px 10px;"><b>Reward</b><br/>each answer</div>
+    </div>
+    <div style="position:relative; margin-top:28px; height:140px; font-size:40px; text-align:center;">
+      <div class="st abs" data-from="5" data-upto="5" style="left:0; right:0; top:0;">$r(y_i) = \phantom{\underbrace{r_{\text{acc}} + r_{\text{fmt}} + r_{\text{lang}}}_{\text{verifiable}} \;+\; }{\color{#3f9fb8}\underbrace{\tfrac{1}{N-1}\textstyle\sum_{j\ne i}\mathcal{P}(y_i \succ y_j \mid x, y^\star_{\text{En}})}_{\text{privileged judge win rate}}}$</div>
+      <div class="st abs" data-from="6" style="left:0; right:0; top:0;">$r(y_i) = \underbrace{r_{\text{acc}} + r_{\text{fmt}} + r_{\text{lang}}}_{\text{verifiable}} \;+\; {\color{#3f9fb8}\underbrace{\tfrac{1}{N-1}\textstyle\sum_{j\ne i}\mathcal{P}(y_i \succ y_j \mid x, y^\star_{\text{En}})}_{\text{privileged judge win rate}}}$</div>
+    </div>
+    <div class="rterms st" data-from="7">
+      <span>$r_{\text{acc}}$ correct final answer</span><span>$r_{\text{fmt}}$ answer in <code style="font-family:var(--mono); font-size:24px;">\boxed{}</code></span><span>$r_{\text{lang}}$ in the target language</span>
+    </div>
+  </div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     SP3F: PRIVILEGED INFO GIVES A DENSER SIGNAL · 0: sample + sort · 1: swap in wrong answers → both-wrong pair · 2: without ref · 3: with ref · 4: takeaway (row 1 in backup) (Table 3, rows 1 and 3;
+     row 2 is in the footnote)
+     ===================================================== -->
+<section class="slide" data-stages="4">
+  <div class="ft">A <span class="c-judge"><b>Privileged</b></span> Judge Sees More</div>
+  <!-- click 0: sample + sort by final answer · click 1: swap in wrong answers → "both wrong" pair -->
+  <div class="abs st" data-from="0" style="left:90px; top:160px; font-family:var(--display); font-style:italic; font-weight:700; font-size:38px;"><span class="c-soft" style="font-weight:400;">1 ·</span> Sample answers, sort by final answer</div>
+  <div class="graft g16 st" data-from="0" style="left:90px; top:220px;"><div class="gl">correct</div><div class="seg ok">reasoning ✓</div><div class="seg ok sm">answer ✓</div></div>
+  <div class="graft g16 st" data-from="0" style="left:90px; top:298px;"><div class="gl">wrong</div><div class="seg bad">reasoning ✗</div><div class="seg bad sm">answer ✗</div></div>
+  <div class="abs st" data-from="1" style="left:830px; top:240px; font-family:var(--display); font-size:90px; color:var(--ink-faint);">→</div>
+  <div class="abs st" data-from="1" style="left:960px; top:160px; font-family:var(--display); font-style:italic; font-weight:700; font-size:38px;"><span class="c-soft" style="font-weight:400;">2 ·</span> Swap in a wrong answer, so <span class="c-bad">both are wrong</span></div>
+  <div class="graft g16 st" data-from="1" style="left:960px; top:220px;"><div class="gl">A</div><div class="seg ok">reasoning ✓</div><div class="seg bad sm">answer ✗</div></div>
+  <div class="graft g16 st" data-from="1" style="left:960px; top:298px;"><div class="gl">A′</div><div class="seg bad">reasoning ✗</div><div class="seg bad sm">answer ✗</div></div>
+  <div class="abs st" data-from="1" style="left:1110px; top:372px; width:760px; font-family:var(--display); font-style:italic; font-size:36px; line-height:1.3;">
+    Verifier: <b class="c-bad">0 for both</b>.<br/>Does the judge still prefer <b>A</b>?
+  </div>
+  <div class="layer">
+    <div class="ghdr st" data-from="2" style="left:90px; top:480px; font-size:42px;">How often the judge picks <b>A</b></div>
+    <div class="brow st" data-from="3" style="left:90px; top:550px;"><div class="bl">with English reference</div><div class="bt" style="width:1000px;"><div class="bb" style="--c:var(--judge); --w:599px;">59.9%</div></div></div>
+    <div class="brow st" data-from="2" style="left:90px; top:640px;"><div class="bl">without</div><div class="bt" style="width:1000px;"><div class="bb" style="--c:#a9a49a; --w:465px;">46.5%</div></div></div>
+    <div class="vline st" data-from="2" style="--c:var(--crimson); left:1150px; top:535px; height:200px;"></div>
+    <div class="vlab st" data-from="2" style="--c:var(--crimson); left:1162px; top:690px;">coin flip</div>
+  </div>
+  <div class="note st rise" data-from="4" style="left:90px; top:790px; width:1740px; text-align:center; font-size:46px;">The judge still gives a direction: <b>signal during the cold start</b>.</div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+
+<!-- =====================================================
+     13. SELF-PLAY LEARNS MORE FROM LESS  (draft pp.23–24) — native plot, values = Table 1 averages (match Fig. 1 vector)
+     0: base · 1: → Instruct (1M) · 2: → SFT · 3: SFT → SP3F (125K) · 4: takeaway
+     ===================================================== -->
+<section class="slide" data-stages="4">
+  <div class="ft"><span class="c-pol"><b>Self-Play</b></span> <b>Learns More From Less!</b></div>
+  <div class="abs center" style="top:140px; font-family:var(--display); font-style:italic; font-weight:700; font-size:50px;">Multilingual Reasoning</div>
+  <svg class="abs" style="left:330px; top:190px; width:1000px; height:780px;" viewBox="0 0 1000 780" role="img" aria-label="Accuracy versus language fidelity (Table 1 averages), same axis ranges as the paper's Figure 1: Qwen2.5-7B 14.8% at 78.8; SFT 21.7% at 82.1; Qwen2.5-7B-Instruct 55.9% at 89.2 with 1M samples; SP3F-7B 61.9% at 95.4 with 125K samples.">
+    <defs><marker id="pa_inst" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#8064a2"/></marker><marker id="pa_sft" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#4ba9c3"/></marker><marker id="pa_sp3f" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#e88a3c"/></marker></defs>
+    <line x1="190" y1="70" x2="190" y2="640" stroke="#1a1916" stroke-width="2"/><line x1="190" y1="640" x2="760" y2="640" stroke="#1a1916" stroke-width="2"/>
+    <line x1="302" x2="302" y1="640" y2="648" stroke="#1a1916" stroke-width="2"/><text x="302" y="684" text-anchor="middle" font-family="Source Serif 4" font-size="30">80</text><line x1="526" x2="526" y1="640" y2="648" stroke="#1a1916" stroke-width="2"/><text x="526" y="684" text-anchor="middle" font-family="Source Serif 4" font-size="30">90</text><line x1="750" x2="750" y1="640" y2="648" stroke="#1a1916" stroke-width="2"/><text x="750" y="684" text-anchor="middle" font-family="Source Serif 4" font-size="30">100</text><line x1="182" x2="190" y1="640" y2="640" stroke="#1a1916" stroke-width="2"/><text x="174" y="650" text-anchor="end" font-family="Source Serif 4" font-size="30">0</text><line x1="182" x2="190" y1="500" y2="500" stroke="#1a1916" stroke-width="2"/><text x="174" y="510" text-anchor="end" font-family="Source Serif 4" font-size="30">20</text><line x1="182" x2="190" y1="360" y2="360" stroke="#1a1916" stroke-width="2"/><text x="174" y="370" text-anchor="end" font-family="Source Serif 4" font-size="30">40</text><line x1="182" x2="190" y1="220" y2="220" stroke="#1a1916" stroke-width="2"/><text x="174" y="230" text-anchor="end" font-family="Source Serif 4" font-size="30">60</text><line x1="182" x2="190" y1="80" y2="80" stroke="#1a1916" stroke-width="2"/><text x="174" y="90" text-anchor="end" font-family="Source Serif 4" font-size="30">80</text>
+    <text transform="translate(70 360) rotate(-90)" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="38">Accuracy (%) →</text>
+    <text x="470" y="740" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="38">Language fidelity (%) →</text>
+    <line class="st" data-from="3" x1="538" y1="207" x2="750" y2="207" stroke="#e88a3c" stroke-width="3" stroke-dasharray="8 8" opacity=".7"/>
+    <path class="st pa" data-from="1" d="M275.8,533.1 C283.5,513.2 301.7,449.3 321.7,413.9 C341.7,378.6 367.9,346.5 395.6,321.1 C423.3,295.8 472.7,271.7 488.1,261.9" stroke="#8064a2" stroke-width="7" fill="none" marker-end="url(#pa_inst)" pathLength="1"/>
+    <path class="st pa" data-from="2" d="M288,528 L329,501" stroke="#4ba9c3" stroke-width="7" fill="none" marker-end="url(#pa_sft)" pathLength="1"/>
+    <path class="st pa" data-from="3" d="M361,477 L628,223" stroke="#e88a3c" stroke-width="7" fill="none" marker-end="url(#pa_sp3f)" pathLength="1"/>
+    <g class="st" data-from="0"><circle cx="275" cy="536" r="15" fill="#8a857c" stroke="#fff" stroke-width="3"/><text x="297" y="584" text-anchor="start" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="36" fill="#1a1916">Qwen2.5-7B (base)</text></g>
+    <g class="st" data-from="1"><circle cx="508" cy="249" r="15" fill="#8064a2" stroke="#fff" stroke-width="3"/><text x="484" y="193" text-anchor="end" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="36" fill="#1a1916">Qwen2.5-7B-Instruct</text><text x="484" y="229" text-anchor="end" font-family="Cormorant Garamond" font-style="italic" font-size="32" fill="#8064a2">1M samples</text></g>
+    <g class="st" data-from="2"><circle cx="349" cy="488" r="15" fill="#4ba9c3" stroke="#fff" stroke-width="3"/><text x="373" y="498" text-anchor="start" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="36" fill="#1a1916">+ SFT</text></g>
+    <g class="st" data-from="3"><circle cx="646" cy="207" r="15" fill="#e88a3c" stroke="#fff" stroke-width="3"/><text x="670" y="253" text-anchor="start" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="36" fill="#1a1916">SP3F-7B</text><text x="670" y="289" text-anchor="start" font-family="Cormorant Garamond" font-style="italic" font-size="32" fill="#e88a3c">125K samples</text></g>
+  </svg>
+  <div class="abs st" data-from="4" style="left:1370px; top:380px; width:470px; font-family:var(--display); font-size:46px; line-height:1.35;">
+    <div><b class="c-pol">125K</b> vs <b style="color:#8064a2">1M</b> samples</div>
+    <div class="c-soft" style="font-style:italic; margin-top:10px;">under <b>1/8</b> of the data, higher accuracy <i>and</i> more answers in the target language</div>
+  </div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     SP3F: WHERE DO THE GAINS COME FROM? (Table 1, overall accuracy) · 0 base · 1 +SFT · 2 +RLVR · 3 +judge · 4 cards
+     ===================================================== -->
+<section class="slide" data-stages="4">
+  <div class="ft">Where Do the Gains Come From?</div>
+  <div class="layer">
+    <div class="brow st" data-from="0" style="left:90px; top:230px;"><div class="bl">Qwen2.5-7B (base)</div><div class="bt" style="width:1040px;"><div class="bb" style="--c:#8a857c; --w:220px;">14.8</div></div></div>
+    <div class="brow st" data-from="1" style="left:90px; top:320px;"><div class="bl">+ SFT on translations</div><div class="bt" style="width:1040px;"><div class="bb" style="--c:#4ba9c3; --w:322px;">21.7</div></div></div>
+    <div class="brow st" data-from="2" style="left:90px; top:410px;"><div class="bl">+ RL, verifiable rewards</div><div class="bt" style="width:1040px;"><div class="bb" style="--c:#c9a27a; --w:859px;">57.8</div></div></div>
+    <div class="brow st" data-from="3" style="left:90px; top:500px;"><div class="bl">+ privileged pairwise judge</div><div class="bt" style="width:1040px;"><div class="bb" style="--c:var(--pol); --w:920px;">61.9</div></div></div>
+    <div class="vline" style="--c:#8064a2; left:1480px; top:215px; height:370px;"></div>
+    <div class="vlab" style="--c:#8064a2; left:1230px; top:160px;">Qwen2.5-7B-Instruct · 1M samples · 55.9</div>
+    <div class="abs st" data-from="3" style="left:1710px; top:510px; font-family:var(--display); font-style:italic; font-weight:700; font-size:44px; color:var(--pol);">SP3F</div>
+  </div>
+  <div class="st layer" data-from="4">
+    <div class="card" style="--c:var(--pol); left:90px; right:90px; top:640px;">
+      <div class="k">Adding the judge helps most on hard math</div>
+      <div class="h">MT Math100 accuracy: 44.5 <span class="c-soft" style="font-weight:400;">(RL, verifiable rewards only)</span> → <span class="c-pol">56.8</span> <span class="c-soft" style="font-weight:400;">(+ judge)</span></div>
+    </div>
+  </div>
+  <div class="foot st" data-from="4">Average accuracy (%) over MGSM, MT Math100, Belebele and Global MMLU Lite, across 18 training languages.</div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     SP3F: BIGGEST GAINS WHERE DATA IS SCARCEST (Fig. 3, Table 2) · 0: chart · 1: "lower-resource ⟵ languages" · 2: "⟶ higher-resource" · 3: unseen languages (details in backup)
+     ===================================================== -->
+<section class="slide" data-stages="3">
+  <div class="ft">Biggest Gains Where Data Is <b>Scarcest</b></div>
+  <img class="abs reveal" src="assets/chart_per_language.png" alt="Per-language accuracy versus language fidelity for Swahili, Bengali, Indonesian, Japanese and Spanish. SP3F reaches about 35% on Swahili where Qwen2.5-7B-Instruct is near 4%, and beats Qwen-Instruct on Bengali, Indonesian and Japanese; Spanish is roughly tied."
+       style="left:50px; top:215px; width:1250px;" />
+  <!-- resource axis: click 1 "lower-resource" · click 2 arrow wipes left→right (light → dark) and lands on "higher-resource" -->
+  <div class="abs" style="left:140px; top:150px; width:1135px; display:flex; align-items:center; gap:18px; font-family:var(--display); font-style:italic; font-size:38px; white-space:nowrap;">
+    <span class="st" data-from="1" style="font-weight:500; color:#a29d93;">lower-resource</span>
+    <span class="st wipe" data-from="2" style="flex:1; display:flex; align-items:center; gap:16px;">
+      <span style="flex:1; height:5px; border-radius:3px; background:linear-gradient(90deg,#d8d4cc,#8a857c);"></span>
+      <span style="font-weight:500; color:var(--ink-soft);">languages</span>
+      <span style="flex:1; height:5px; border-radius:3px; background:linear-gradient(90deg,#8a857c,#1a1916);"></span>
+      <span style="width:0; height:0; margin-left:-17px; border-top:13px solid transparent; border-bottom:13px solid transparent; border-left:22px solid #1a1916;"></span>
+    </span>
+    <span class="st" data-from="2" style="font-weight:700; color:var(--ink); transition-delay:1.1s;">higher-resource</span>
+  </div>
+  <div class="foot" style="font-size:28px; color:var(--ink-soft);"><b>Language fidelity:</b> % of responses written in the target language.</div>
+  <div class="abs st rise" data-from="3" style="left:1350px; top:330px; width:520px; font-family:var(--display);">
+    <div style="font-style:italic; font-weight:700; font-size:50px; line-height:1.15; color:var(--ink);">Better generalization to <b>unseen</b> languages</div>
+    <div style="font-style:italic; font-size:32px; line-height:1.35; color:var(--ink-soft); margin-top:14px;">Reading comprehension (Belebele), 8 languages not in SP3F’s training set</div>
+    <svg viewBox="0 0 560 170" style="width:520px; height:158px; margin-top:22px; display:block;" role="img" aria-label="Belebele accuracy on 8 unseen languages: Qwen-Instruct 39.9, SP3F 58.3."><text x="190" y="50" text-anchor="end" font-family="Cormorant Garamond" font-style="italic" font-size="36" font-weight="500" fill="#7f64a2">Qwen-Instruct</text><rect x="200" y="10" width="171.0" height="56" rx="6" fill="#7f64a2"/><rect x="200" y="10" width="8" height="56" fill="#7f64a2"/><text x="383.0" y="50" font-family="Source Serif 4, Georgia, serif" font-size="34" font-weight="500" fill="#1a1916">39.9</text><text x="190" y="132" text-anchor="end" font-family="Cormorant Garamond" font-style="italic" font-size="36" font-weight="700" fill="#f79646">SP3F</text><rect x="200" y="92" width="249.9" height="56" rx="6" fill="#f79646"/><rect x="200" y="92" width="8" height="56" fill="#f79646"/><text x="461.9" y="132" font-family="Source Serif 4, Georgia, serif" font-size="34" font-weight="700" fill="#1a1916">58.3</text><line x1="200" x2="200" y1="0" y2="160" stroke="#1a1916" stroke-width="2"/></svg>
+  </div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+
+
+<!-- =====================================================
+     TODAY / ROADMAP (data-on=3 highlights the current part)
+     ===================================================== -->
+<section class="slide rm-slide no-road" data-on="3" data-section="Part 3 · Multi-Objective Judges">
+  <div class="ft" style="font-weight:700;">Today</div>
+  <div class="rm">
+    <div class="rmc c1" style="--c:var(--pol);"><div class="n">1</div><div class="h">Self-Play Preference Optimization (SPO)</div>
+      <div class="p">SPO · ICML 2024</div></div>
+    <div class="rma">⟶</div>
+    <div class="rmc c2" style="--c:var(--judge);"><div class="n">2</div><div class="h">Privileged Pairwise Judges</div>
+      <div class="p">SP3F · ACL 2026</div></div>
+    <div class="rma">⟶</div>
+    <div class="rmc c3" style="--c:var(--adv);"><div class="n">3</div><div class="h">Multi-Objective Judges</div>
+      <div class="p">PROSPER · NeurIPS 2026</div></div>
+  </div>
+</section>
+
+<!-- =====================================================
+     BLACKWELL 1: ONE PROMPT, MANY PREFERENCES (concrete example)
+     0: prompt + comparative criteria · 1: two responses + per-criterion verdicts · 2: takeaway
+     Wedding-toast example is illustrative (not from the paper): criteria are
+     graded, so they only make sense as pairwise comparisons.
+     Old per-check vector + toy A/B/C table moved to backup
+     ("Why the Worst Check?").
+     ===================================================== -->
+<section class="slide" data-stages="2">
+  <div class="ft"><span class="tag">Problem:</span> Rubric Judges Give <span class="c-adv"><b>Many</b></span> Preferences</div>
+
+  <!-- prompt -->
+  <div class="card reveal" style="--c:var(--ink-soft); left:90px; right:90px; top:160px; padding:22px 38px 24px;">
+    <div class="k">Prompt</div>
+    <div class="b" style="font-size:40px; color:var(--ink); margin-top:8px;">“Write a 30-second toast for my sister’s wedding. Make it <b>funny</b>, but also <b>touching</b>.”</div>
+  </div>
+
+  <!-- two responses (stage 1) -->
+  <div class="st rise abs" data-from="1" style="left:90px; top:375px; width:900px;">
+    <div style="display:flex; gap:22px; align-items:flex-start;">
+      <div style="flex:none; width:62px; height:62px; border-radius:50%; background:var(--ink); color:#fff; display:flex; align-items:center; justify-content:center; font-family:var(--display); font-weight:700; font-size:40px;">A</div>
+      <div style="font-family:var(--body); font-size:31px; line-height:1.4; color:var(--ink-soft);">“For twenty years Maya locked me out of her room. Today she hands Sam the key. Sam: good luck, she still steals the blankets.”</div>
+    </div>
+    <div style="display:flex; gap:22px; align-items:flex-start; margin-top:34px;">
+      <div style="flex:none; width:62px; height:62px; border-radius:50%; background:var(--ink); color:#fff; display:flex; align-items:center; justify-content:center; font-family:var(--display); font-weight:700; font-size:40px;">B</div>
+      <div style="font-family:var(--body); font-size:31px; line-height:1.4; color:var(--ink-soft);">“Maya taught me what loyalty looks like. Sam, you are marrying the best person I know. Please take good care of her heart.”</div>
+    </div>
+  </div>
+
+  <!-- the prompt's checklist; per-check verdicts appear at stage 1 -->
+  <table class="tbl sm abs reveal d2" style="left:1060px; top:360px;">
+    <tr><th>Ask the judge: which is…</th><th class="st" data-from="1">Judge prefers</th></tr>
+    <tr><td>funnier?</td><td class="st" data-from="1"><b>A</b></td></tr>
+    <tr><td>more touching?</td><td class="st" data-from="1"><b>B</b></td></tr>
+    <tr><td>easier to say in 30 seconds?</td><td class="st" data-from="1">tie</td></tr>
+  </table>
+  <div class="abs reveal d3" style="left:1060px; top:610px; width:800px; font-family:var(--display); font-style:italic; font-size:32px; line-height:1.3; color:var(--ink-soft);">No pass/fail answer: “funny” only makes sense <b>compared to</b> something.</div>
+
+  <!-- takeaway (stage 2) -->
+  <div class="st rise abs center" data-from="2" style="top:790px; font-family:var(--display); font-style:italic; line-height:1.35;">
+    <div style="font-size:48px;"><b class="c-adv">Multiple preferences</b> across <b>many criteria</b>.</div>
+    <div style="font-size:38px; color:var(--ink-soft); margin-top:12px;">And the criteria <b style="color:var(--ink)">change with the prompt</b>: a toast should be funny, a proof should be rigorous.</div>
+  </div>
+
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BLACKWELL 2: MAX-ENTROPY BLACKWELL WINNER, built up like "The Minimax Guarantee"
+     0: min over nearby π′ · 1: + min over criteria k · 2: + max over π · 3: = MaxEntBW · 4: PROSPER (results on next slide)
+     Simplified for intuition: E_x dropped; "π′ ≈ π_ref" stands for the KL penalty;
+     "min over k" is the worst criterion per prompt (the worst weight w(x) is a vertex).
+     Full objective + PROSPER details in backup ("MaxEntBW Objective and PROSPER", "From Blackwell Winner to MaxEntBW").
+     ===================================================== -->
+<section class="slide" data-stages="4">
+  <div class="ft"><span class="tag">Idea:</span> The Max-Entropy <span class="c-adv"><b>Blackwell</b></span> Winner</div>
+  <div class="abs center st" data-from="0" data-upto="0" style="top:150px; font-size:72px;">
+    \[ \phantom{\pi_{\text{BW}} = \arg{\color{#e88a3c}\max_{\pi}}\ {\color{#3f9fb8}\min_{k}}}\ {\color{#f07a72}\min_{\pi' \approx \pi_{\text{ref}}}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ_{\phantom{k}} {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+  <div class="abs center st" data-from="1" data-upto="1" style="top:150px; font-size:72px;">
+    \[ \phantom{\pi_{\text{BW}} = \arg{\color{#e88a3c}\max_{\pi}}}\ {\color{#3f9fb8}\min_{k}}\ {\color{#f07a72}\min_{\pi' \approx \pi_{\text{ref}}}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ_{\color{#3f9fb8}k} {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+  <div class="abs center st" data-from="2" data-upto="2" style="top:150px; font-size:72px;">
+    \[ \phantom{\pi_{\text{BW}} = \arg}{\color{#e88a3c}\max_{\pi}}\ {\color{#3f9fb8}\min_{k}}\ {\color{#f07a72}\min_{\pi' \approx \pi_{\text{ref}}}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ_{\color{#3f9fb8}k} {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+  <div class="abs center st" data-from="3" style="top:150px; font-size:72px;">
+    \[ \pi_{\text{BW}} = \arg{\color{#e88a3c}\max_{\pi}}\ {\color{#3f9fb8}\min_{k}}\ {\color{#f07a72}\min_{\pi' \approx \pi_{\text{ref}}}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ_{\color{#3f9fb8}k} {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+
+  <div class="abs center st" data-from="0" data-upto="0" style="top:450px; font-family:var(--display); font-style:italic; font-size:48px; line-height:1.35;">
+    <b class="c-adv">A nearby challenger:</b> any policy <span class="c-adv">$\pi'$</span> close to the reference model, picked to beat <span class="c-pol">$\pi$</span>.<br/>
+    <span class="c-soft" style="font-size:40px;">“Nearby” is a KL penalty, the <b>max-entropy</b> part.</span>
+  </div>
+  <div class="abs center st" data-from="1" data-upto="1" style="top:450px; font-family:var(--display); font-style:italic; font-size:48px; line-height:1.35;">
+    <b class="c-judge">On every criterion:</b> <span class="c-pol">$\pi$</span> is scored on its <b>weakest</b> one.<br/>
+    <span class="c-soft" style="font-size:40px;">Funnier? More touching? Whichever one <span class="c-pol">$\pi$</span> currently loses.</span>
+  </div>
+  <div class="abs center st" data-from="2" data-upto="2" style="top:450px; font-family:var(--display); font-style:italic; font-size:48px; line-height:1.35;">
+    <b class="c-pol">Maximize</b> it: find the policy whose weakest criterion is still strong.
+  </div>
+  <div class="abs center st" data-from="3" style="top:450px; font-family:var(--display); font-style:italic; font-size:48px; line-height:1.35;">
+    The <b>Max-Entropy Blackwell Winner</b>: hard to beat on <b>every</b> criterion, by any nearby policy.
+  </div>
+
+  <div class="card st rise" data-from="4" style="--c:var(--adv); left:200px; right:200px; top:590px;">
+    <div class="k">PROSPER (our algorithm)</div>
+    <div style="font-family:var(--display); font-style:italic; font-size:44px; line-height:1.2; margin-top:8px; color:var(--ink-soft);"><b style="color:var(--adv);">PR</b>eference <b style="color:var(--adv);">O</b>ptimization with a <b style="color:var(--adv);">S</b>ingle <b style="color:var(--adv);">P</b>layer over <b style="color:var(--adv);">E</b>ntire <b style="color:var(--adv);">R</b>ubrics</div>
+    <div class="b" style="color:var(--ink); font-size:36px;">Computes it by <b>self-play with one LLM</b>, as in SPO: the challenger has a closed form, so there is no adversary to train.</div>
+  </div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+
+
+
+
+
+<!-- =====================================================
+     RESULTS: PROSPER (OURS) VS. RLCF, bars revealed one method at a time
+     0: base model · 1: + RLCF (baseline) + what it does · 2: + PROSPER (ours) bars (head-to-head win rate moved to backup "Head-to-Head Win Rates")
+     Numbers: paper Table 1 (Qwen2.5-7B-Instruct; Arena-Hard, AlpacaEval 2.0, judged by GPT-5-mini).
+     ===================================================== -->
+<section class="slide" data-stages="2">
+  <div class="ft"><span class="tag">Results:</span> <span class="c-adv"><b>PROSPER</b></span> vs. Weighted Checklists</div>
+  <svg class="abs" style="left:70px; top:175px; width:1100px; height:760px;" viewBox="0 0 1100 760" role="img" aria-label="Bar chart. Arena-Hard: Qwen2.5-7B-Instruct 42.4, plus RLCF 42.5, plus PROSPER 49.2. AlpacaEval 2.0: 37.1, 41.4, 55.4."><g class="st" data-from="0"><rect x="110" y="0" width="34" height="34" rx="6" fill="#a9a49a"/><text x="156" y="29" font-family="Source Serif 4, Georgia, serif" font-size="32" fill="#1a1916">Qwen2.5-7B-Instruct</text></g><g class="st" data-from="1"><rect x="530" y="0" width="34" height="34" rx="6" fill="#5b6f8f"/><text x="576" y="29" font-family="Source Serif 4, Georgia, serif" font-size="32" fill="#1a1916">+ RLCF</text></g><g class="st" data-from="2"><rect x="750" y="0" width="34" height="34" rx="6" fill="#e8604f"/><text x="796" y="29" font-family="Source Serif 4, Georgia, serif" font-size="32" fill="#1a1916" font-weight="700">+ PROSPER (ours)</text></g><line x1="110" x2="1060" y1="446.7" y2="446.7" stroke="#dedcd6" stroke-width="2"/><text x="96" y="456.7" text-anchor="end" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#8a857c">20</text><line x1="110" x2="1060" y1="253.3" y2="253.3" stroke="#dedcd6" stroke-width="2"/><text x="96" y="263.3" text-anchor="end" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#8a857c">40</text><line x1="110" x2="1060" y1="60.0" y2="60.0" stroke="#dedcd6" stroke-width="2"/><text x="96" y="70.0" text-anchor="end" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#8a857c">60</text><line x1="110" x2="1060" y1="640" y2="640" stroke="#1a1916" stroke-width="3"/><text x="335" y="702" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="48" fill="#1a1916">Arena-Hard</text><text x="835" y="702" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-weight="700" font-size="48" fill="#1a1916">AlpacaEval 2.0</text><g class="st" data-from="0"><rect x="156" y="230.1" width="110" height="409.9" rx="6" fill="#a9a49a"/><rect x="156" y="632" width="110" height="8" fill="#a9a49a"/><text x="211" y="214.1" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="38" font-weight="500" fill="#1a1916">42.4</text><rect x="656" y="281.4" width="110" height="358.6" rx="6" fill="#a9a49a"/><rect x="656" y="632" width="110" height="8" fill="#a9a49a"/><text x="711" y="265.4" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="38" font-weight="500" fill="#1a1916">37.1</text></g><g class="st" data-from="1"><rect x="280" y="229.2" width="110" height="410.8" rx="6" fill="#5b6f8f"/><rect x="280" y="632" width="110" height="8" fill="#5b6f8f"/><text x="335" y="213.2" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="38" font-weight="500" fill="#1a1916">42.5</text><rect x="780" y="239.8" width="110" height="400.2" rx="6" fill="#5b6f8f"/><rect x="780" y="632" width="110" height="8" fill="#5b6f8f"/><text x="835" y="223.8" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="38" font-weight="500" fill="#1a1916">41.4</text></g><g class="st" data-from="2"><rect x="404" y="164.4" width="110" height="475.6" rx="6" fill="#e8604f"/><rect x="404" y="632" width="110" height="8" fill="#e8604f"/><text x="459" y="148.4" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="38" font-weight="700" fill="#1a1916">49.2</text><rect x="904" y="104.4" width="110" height="535.6" rx="6" fill="#e8604f"/><rect x="904" y="632" width="110" height="8" fill="#e8604f"/><text x="959" y="88.4" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="38" font-weight="700" fill="#1a1916">55.4</text><text x="459" y="214.4" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-weight="700" font-size="34" fill="#ffffff">+6.8</text><text x="959" y="154.4" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-weight="700" font-size="34" fill="#ffffff">+18.3</text></g></svg>
+  <div class="card st rise" data-from="1" style="--c:#5b6f8f; left:1230px; width:610px; top:190px; padding:22px 32px 24px;">
+    <div class="k" style="color:#5b6f8f;">Baseline · RLCF</div>
+    <div class="b" style="font-size:31px; margin-top:10px;">Judge <b>scores</b> each criterion on its own, then <b>adds the scores with fixed weights</b> into one reward. <span style="font-size:24px; color:var(--ink-faint);">[Viswanathan et al. ’25]</span></div>
+  </div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     TAKEAWAYS (before the references slide)
+     0–2: one row each (feedback, self-play, judge design)
+     ===================================================== -->
+<section class="slide no-road" data-stages="2" data-section="Close">
+  <div class="ft">Summary</div>
+  <div class="abs" style="left:120px; right:120px; top:160px;">
+    <div class="st rise" data-from="0" style="display:flex; align-items:center; gap:34px; padding:16px 0; border-bottom:1.5px solid var(--rule);">
+      <div style="flex:none; width:70px; font-family:var(--display); font-style:italic; font-weight:600; font-size:76px; line-height:1; color:var(--judge);">1</div>
+      <div style="flex:none; width:560px; font-family:var(--display); font-style:italic; font-weight:700; font-size:44px; line-height:1.1; color:var(--judge);">Pairwise feedback</div>
+      <div style="font-family:var(--display); font-style:italic; font-size:37px; line-height:1.28; color:var(--ink);">Gives signal where a verifier is <b>not applicable</b> (open-ended tasks) or <b>too sparse</b> (every answer is wrong, e.g. at a cold start).</div>
+    </div>
+    <div class="st rise" data-from="1" style="display:flex; align-items:center; gap:34px; padding:16px 0; border-bottom:1.5px solid var(--rule);">
+      <div style="flex:none; width:70px; font-family:var(--display); font-style:italic; font-weight:600; font-size:76px; line-height:1; color:var(--pol);">2</div>
+      <div style="flex:none; width:560px; font-family:var(--display); font-style:italic; font-weight:700; font-size:44px; line-height:1.1; color:var(--pol);">Self-play optimization</div>
+      <div style="font-family:var(--display); font-style:italic; font-size:37px; line-height:1.28; color:var(--ink);">Solves a <b>minimax game</b> without <b>adversarial training</b>.</div>
+    </div>
+    <div class="st rise" data-from="2" style="display:flex; align-items:center; gap:34px; padding:16px 0; border-bottom:1.5px solid var(--rule);">
+      <div style="flex:none; width:70px; font-family:var(--display); font-style:italic; font-weight:600; font-size:76px; line-height:1; color:var(--adv);">3</div>
+      <div style="flex:none; width:560px; font-family:var(--display); font-style:italic; font-weight:700; font-size:44px; line-height:1.1; color:var(--adv);">Design the judge</div>
+      <div style="font-family:var(--display); font-style:italic; font-size:37px; line-height:1.4; color:var(--ink);">
+        <div><b>Add privileged info.</b></div>
+        <div><b>Break down the criteria.</b></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =====================================================
+     PERSPECTIVE: ALIGNMENT AS BALANCING OPTIMIZATION PRESSURES (after Summary)
+     0: objectives · 1: signals · 2: arrows + "how to balance?" · 3: model + open question
+     Filled chips = studied in this talk; outlined = other examples.
+     ===================================================== -->
+<section class="slide no-road" data-stages="3">
+  <div class="ft" style="font-size:76px;">Alignment: Balancing <b>Optimization Pressures</b></div>
+
+  <div class="card st rise" data-from="0" style="--c:var(--adv); left:90px; top:165px; width:600px; height:385px; padding:22px 32px;">
+    <div class="k">1 · Objectives</div>
+    <div style="font-family:var(--display); font-style:italic; font-weight:700; font-size:44px; margin-top:4px;">What do we optimize?</div>
+    <div style="margin-top:8px;"><span style="display:inline-block; margin:6px 8px 0 0; padding:6px 16px; border-radius:22px; background:var(--adv); color:#fff; font-family:var(--body); font-size:27px; font-weight:600;">Per-prompt rubric criteria</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">Performance</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">Safety</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">Monitorability</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">Honesty</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">Efficient reasoning</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">…</span></div>
+    <div style="font-family:var(--display); font-style:italic; font-size:28px; color:var(--ink-soft); margin-top:12px;">Multi-dimensional.</div>
+  </div>
+
+  <div class="card st rise" data-from="1" style="--c:var(--judge); left:90px; top:580px; width:600px; height:330px; padding:22px 32px;">
+    <div class="k">2 · Signals</div>
+    <div style="font-family:var(--display); font-style:italic; font-weight:700; font-size:44px; margin-top:4px;">Where does feedback come from?</div>
+    <div style="margin-top:8px;"><span style="display:inline-block; margin:6px 8px 0 0; padding:6px 16px; border-radius:22px; background:var(--judge); color:#fff; font-family:var(--body); font-size:27px; font-weight:600;">Pairwise judges</span><span style="display:inline-block; margin:6px 8px 0 0; padding:6px 16px; border-radius:22px; background:var(--judge); color:#fff; font-family:var(--body); font-size:27px; font-weight:600;">Privileged-info judges</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">Verifiers</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">Human feedback</span><span style="display:inline-block; margin:6px 8px 0 0; padding:5px 15px; border-radius:22px; border:2px solid var(--rule); color:var(--ink-soft); font-family:var(--body); font-size:27px;">…</span></div>
+    <div style="font-family:var(--display); font-style:italic; font-size:28px; color:var(--ink-soft); margin-top:12px;">Each with its own noise, biases and blind spots.</div>
+  </div>
+
+  <svg class="abs st" data-from="2" style="left:0; top:0; width:1920px; height:1080px;" viewBox="0 0 1920 1080" aria-hidden="true">
+    <defs><marker id="pbA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#1a1916"/></marker></defs>
+    <path d="M700,357 C760,357 770,470 815,500" fill="none" stroke="#1a1916" stroke-width="5" marker-end="url(#pbA)"/>
+    <path d="M700,745 C760,745 770,610 815,580" fill="none" stroke="#1a1916" stroke-width="5" marker-end="url(#pbA)"/>
+  </svg>
+  <div class="abs st rise" data-from="2" style="left:830px; top:430px; width:440px; height:220px; border:4px dashed var(--ink); border-radius:24px; background:var(--paper); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; font-family:var(--display); font-style:italic;">
+    <div style="font-family:var(--mono); font-style:normal; font-size:22px; letter-spacing:.08em; color:var(--ink-soft);">3 · COMPOSITION</div>
+    <div style="font-weight:700; font-size:44px; line-height:1.15; margin-top:8px;">How do we balance these pressures?</div>
+  </div>
+
+  <svg class="abs st" data-from="3" style="left:0; top:0; width:1920px; height:1080px;" viewBox="0 0 1920 1080" aria-hidden="true">
+    <path d="M1280,540 L1405,540" fill="none" stroke="#1a1916" stroke-width="5" marker-end="url(#pbA)"/>
+  </svg>
+  <div class="abs st rise" data-from="3" style="left:1420px; top:440px; width:200px; text-align:center;">
+    <img src="assets/ai_orange.svg" alt="Model" style="width:180px;" />
+    <div style="font-family:var(--display); font-style:italic; font-weight:700; font-size:40px;">Model</div>
+  </div>
+  <div class="abs st rise" data-from="3" style="left:1300px; top:720px; width:560px; font-family:var(--display); font-style:italic; font-size:36px; line-height:1.3; color:var(--ink);">
+    Finding the desirable model on the <b>Pareto frontier</b>.
+  </div>
+</section>
+
+<!-- =====================================================
+     16. THANKS
+     ===================================================== -->
+<!-- Closing slide: paper list (references) -->
+<section class="slide thanks no-road">
+  <h2 class="reveal" style="top:60px; font-size:100px;">References</h2>
+  <div class="papers compact">
+    <div class="paper reveal d2" style="--c: var(--pol);">
+      <div class="n">1</div>
+      <div>
+        <div class="t">A Minimaximalist Approach to Reinforcement Learning from Human Feedback</div>
+        <div class="a">Swamy, Dann, Kidambi, <b class="me">Wu</b>, Agarwal</div>
+        <div class="u">arxiv.org/abs/2401.04056</div>
+      </div>
+      <div class="v">ICML 2024</div>
+    </div>
+    <div class="paper reveal d3" style="--c: var(--judge);">
+      <div class="n">2</div>
+      <div>
+        <div class="t">Gained in Translation: Privileged Pairwise Judges Enhance Multilingual Reasoning</div>
+        <div class="a">Sutawika, Swamy, <b class="me">Wu</b>, Neubig</div>
+        <div class="u">arxiv.org/abs/2601.18722</div>
+      </div>
+      <div class="v">ACL 2026</div>
+    </div>
+    <div class="paper reveal d4" style="--c: var(--adv);">
+      <div class="n">3</div>
+      <div>
+        <div class="t">Back to Blackwell: Closing the Loop on Intransitivity in Multi-Objective Preference Fine-Tuning</div>
+        <div class="a">Zhang*, Zhang*, Grimes, Yu, Swamy, <b class="me">Wu</b></div>
+        <div class="u">arxiv.org/abs/2602.19041</div>
+      </div>
+      <div class="v">NeurIPS 2026</div>
+    </div>
+  </div>
+</section>
+
+<!-- =====================================================
+     BACKUP DIVIDER
+     ===================================================== -->
+<section class="slide no-road" data-section="Backup">
+  <div class="abs center" style="top:430px; font-family:var(--display); font-style:italic; font-weight:500; font-size:130px;">Backup Slides</div>
+  <div class="abs" style="left:760px; top:620px; width:400px; height:2px; background:var(--rule);"></div>
+</section>
+
+<!-- =====================================================
+     BACKUP: XU ET AL. '25, NON-TRANSITIVITY IN LLM-AS-A-JUDGE
+     Numbers from arXiv 2502.14074v3: §4.2 (20% / 61%), §4.1/Fig. 4
+     (gap dependence), §4.3 (position bias), Table 2 (round-robin + BT).
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> Judge Inconsistency Makes Rankings Depend on the Baseline</div>
+  <div class="abs" style="left:90px; top:175px; width:1740px; font-family:var(--display); font-style:italic; font-size:38px; color:var(--ink-soft);">
+    AlpacaEval with a GPT-4-Turbo judge (both answer orders), 20 models. Use <b style="color:var(--ink)">each model as the baseline in turn</b> and you get 20 rankings.
+  </div>
+  <div class="stat abs" style="--c:var(--adv); left:90px; top:290px; width:800px;">
+    <div class="big">20%</div>
+    <div class="cap">of models keep the same rank across all 20 baselines</div>
+  </div>
+  <div class="stat abs" style="--c:var(--adv); left:90px; top:560px; width:800px;">
+    <div class="big">61%</div>
+    <div class="cap">keep their rank between two baseline choices, on average</div>
+  </div>
+  <div class="card" style="--c:var(--judge); left:960px; top:290px; width:870px; height:560px;">
+    <div class="k">What drives it</div>
+    <ul class="b" style="margin-top:6px;">
+      <li>Worst when models are <b>close in quality</b></li>
+      <li>Position bias contributes but is not the only cause; averaging both orders cuts inconsistency 17–44% for strong judges</li>
+    </ul>
+    <div class="k" style="margin-top:26px;">Their fix: round-robin + Bradley–Terry</div>
+    <table class="tbl sm" style="margin-top:10px;">
+      <tr><th>vs. Chatbot Arena</th><th>Spearman</th><th>Kendall</th></tr>
+      <tr><td>AlpacaEval 2.0 (LC)</td><td>95.0</td><td>82.1</td></tr>
+      <tr class="hi"><td>Round-robin (LC)</td><td>96.4</td><td>86.3</td></tr>
+    </table>
+  </div>
+  <div class="note" style="left:90px; top:880px; width:1740px; font-size:40px;">Same lesson as self-play: compare against <b>many opponents</b>, not one fixed reference.</div>
+  <div class="foot" style="width:1400px;">Cycles here are mostly per-instruction; across whole models, deviations from a consistent ranking are soft (no hard 3-cycles after averaging both orders).</div>
+  <div class="cite">[Xu et al. ’25]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: MINIMAX WINNER WITH RPS BRIDGE (moved from main talk)
+     7. IDEA: THE MINIMAX WINNER  (draft p.11)
+     ===================================================== -->
+<section class="slide backup no-road" data-stages="2">
+  <div class="ft"><span class="tag">Backup ·</span> The Minimax Winner</div>
+  <!-- step 0: bridge — rock-paper-scissors: the 1/3 mix is the minimax equilibrium -->
+  <div class="st layer" data-upto="0">
+    <div class="abs center" style="top:180px; font-family:var(--display); font-style:italic; font-size:58px;">No response always wins. <b>What should the policy aim for?</b></div>
+    <svg class="abs" style="left:0; top:60px; width:1920px; height:1080px;" viewBox="0 0 1920 1080" aria-label="Rock, scissors, paper cycle, each chosen with probability one third.">
+      <defs><marker id="brR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#a8201a"/></marker></defs>
+      <line x1="983" y1="390" x2="1081" y2="560" stroke="#a8201a" stroke-width="7" stroke-dasharray="14 10" marker-end="url(#brR)"/><line x1="1061" y1="605" x2="865" y2="605" stroke="#a8201a" stroke-width="7" stroke-dasharray="14 10" marker-end="url(#brR)"/><line x1="836" y1="565" x2="934" y2="395" stroke="#a8201a" stroke-width="7" stroke-dasharray="14 10" marker-end="url(#brR)"/><circle cx="960" cy="350" r="46" fill="#ffffff" stroke="#a8201a" stroke-width="5"/><text x="960" y="369" text-anchor="middle" font-size="58">🪨</text><text x="960" y="270" text-anchor="middle" font-family="Times New Roman" font-size="44" font-weight="bold" fill="#2f7a3b">1/3</text><circle cx="1107" cy="605" r="46" fill="#ffffff" stroke="#a8201a" stroke-width="5"/><text x="1107" y="624" text-anchor="middle" font-size="58">✂️</text><text x="1202" y="645" text-anchor="middle" font-family="Times New Roman" font-size="44" font-weight="bold" fill="#2f7a3b">1/3</text><circle cx="813" cy="605" r="46" fill="#ffffff" stroke="#a8201a" stroke-width="5"/><text x="813" y="624" text-anchor="middle" font-size="58">📝</text><text x="718" y="645" text-anchor="middle" font-family="Times New Roman" font-size="44" font-weight="bold" fill="#2f7a3b">1/3</text>
+    </svg>
+    <div class="abs center" style="top:830px; font-family:var(--display); font-style:italic; font-size:50px; line-height:1.4;">
+      Play each with probability <b class="c-good">1/3</b>: you win <b>half the time against any opponent</b>,<br/>and no policy can guarantee more. The <span class="c-good"><b>minimax equilibrium</b></span>: hardest to beat.
+    </div>
+  </div>
+  <div class="abs center st" data-from="1" style="top:170px; font-size:92px;">
+    \[ \pi_{\text{MW}} = \arg{\color{#e88a3c}\max_{\pi}}\ {\color{#f07a72}\min_{\pi'}}\ \Pr_{\substack{{\color{#e88a3c}\xi\sim\pi}\\ {\color{#f07a72}\xi'\sim\pi'}}}\big[\,{\color{#e88a3c}\xi} \succ {\color{#f07a72}\xi'}\,\big] \]
+  </div>
+  <div class="abs center st" data-from="1" style="top:560px; font-size:54px; font-family:var(--display); font-style:italic;">
+    the policy whose responses the judge <b>prefers</b> most often, even against its <b>worst-case opponent</b>
+  </div>
+  <div class="abs center st" data-from="1" style="top:670px; font-family:var(--display); font-style:italic; font-weight:700; font-size:66px; color:var(--good);">Hardest to beat, and well-defined even if the judge is inconsistent.</div>
+  <div class="abs center st" data-from="2" style="top:800px; font-family:var(--display); font-style:italic; font-size:50px; color:#4b6fae; line-height:1.35;">
+    Since $\Pr[\xi \succ \xi'] = 1-\Pr[\xi' \succ \xi]$, no separate adversary is needed:<br/><b class="c-pol">the policy can play against itself.</b>
+  </div>
+  <div class="cite st" data-from="1">[Kreweras ’65, Fishburn ’91, Dudík et al. ’15, Swamy et al. ’24]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: WHY THE MINIMAX WINNER? DISTORTION (Gölz, Haghtalab, Yang,
+     NeurIPS '25). NLHF = Maximal Lotteries = KL-constrained Minimax Winner.
+     Bounds from Table 1 / Thms 3, 5, 6, 7, 9; β ≈ 4.6 example from §6.
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> Why the Minimax Winner? It Serves the <b>Average User</b></div>
+  <div class="card" style="--c:var(--judge); left:90px; top:180px; width:700px; height:640px;">
+    <div class="k">Setup</div>
+    <div class="b" style="margin-top:10px;">Users have <b>different</b> utilities. Each compares two responses by Bradley–Terry with temperature $\beta$.</div>
+    <div class="b">A reward model fits one “mythical” user to everyone’s comparisons.</div>
+    <div class="k" style="margin-top:26px;">Distortion (lower is better)</div>
+    <div style="font-size:40px; margin-top:12px; text-align:center;">$\dfrac{\text{best achievable avg. utility}}{\text{avg. utility of learned policy}}$</div>
+  </div>
+  <table class="tbl abs" style="left:850px; top:195px;">
+    <tr><th>Method</th><th>No KL</th><th>KL-constrained</th></tr>
+    <tr><td>RLHF / DPO</td><td class="bad">$\ge (1-o(1))\,\beta$</td><td class="bad">$\ge e^{\Omega(\beta)}$</td></tr>
+    <tr class="hi"><td>Minimax Winner (NLHF)</td><td>$(\tfrac12+o(1))\,\beta$</td><td>$(\tfrac12+o(1))\,\beta$</td></tr>
+    <tr><td style="color:var(--ink-faint)">Lower bound, any method*</td><td style="color:var(--ink-faint)">$(\tfrac12+o(1))\,\beta$</td><td style="color:var(--ink-faint)">$(\tfrac12+o(1))\,\beta$</td></tr>
+  </table>
+  <div class="note" style="left:850px; top:540px; width:980px; font-size:38px;">
+    The Minimax Winner is <b>optimal</b>, for any reference policy, KL budget and pair-sampling scheme. RLHF’s distortion is <b>unbounded</b> if comparison pairs are sampled in a correlated way.
+  </div>
+  <div class="card" style="--c:var(--good); left:850px; top:740px; width:980px;">
+    <div class="b" style="margin-top:0; color:var(--ink);">If users pick their least-favorite over their favorite <b>1%</b> of the time, i.e. <span style="white-space:nowrap">$\beta\approx4.6$</span>, the Minimax Winner gets <b>≥ 1/2.34 ≈ 43%</b> of the best average utility.</div>
+  </div>
+  <div class="foot" style="width:1400px;">*Any method when each user gives one comparison, or any rule satisfying a probabilistic Condorcet-loser criterion (incl. RLHF and NLHF). The o(1) terms vanish as β grows.</div>
+  <div class="cite">[Gölz, Haghtalab, Yang ’25]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: 8. PROBLEM: ADVERSARIAL TRAINING IS HARD  (draft p.12)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> <span class="tag">Problem:</span> Adversarial Training is Hard</div>
+  <div class="abs reveal" style="left:0; right:0; top:330px;">
+    <div class="bigmath">
+      <div class="op"><span class="w c-pol">min</span><span class="ai sub"><img src="assets/ai_orange.svg" alt="policy"/></span></div>
+      <div class="op"><span class="w c-adv">max</span><span class="ai sub"><img src="assets/ai_red.svg" alt="adversary"/></span></div>
+      <div class="P">𝒫<img class="j" src="assets/ai_blue.svg" alt="judge"/></div>
+      <div class="args"><span class="paren">(</span><span class="ai"><img src="assets/ai_orange.svg" alt=""/></span><span class="comma">,</span><span class="ai"><img src="assets/ai_red.svg" alt=""/></span><span class="paren">)</span></div>
+    </div>
+  </div>
+  <div class="abs center reveal d3" style="top:770px; font-family:var(--display); font-style:italic; font-size:52px; color:var(--ink-soft);">Two LLMs trained against each other: unstable, and twice the cost.</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: 9. IDEA: SELF-PLAY  (draft pp.13–17)
+     0: anti-symmetry  · 1: min-max collapses  · 2: play against your past self
+     ===================================================== -->
+<section class="slide backup no-road" data-stages="2">
+  <div class="ft"><span class="tag">Backup ·</span> Why One Player Suffices: the <span class="c-pol"><b>Self-Play</b></span> Derivation</div>
+
+  <!-- step 0: P(a,b) = 1 − P(b,a) -->
+  <div class="st abs" data-upto="0" style="left:0; right:0; top:340px;">
+    <div class="bigmath" style="gap:20px;">
+      <div class="P" style="font-size:190px">𝒫</div>
+      <div class="args"><span class="paren" style="font-size:180px">(</span><span class="ai" style="width:130px;height:130px"><img src="assets/ai_orange.svg" alt=""/></span><span class="comma">,</span><span class="ai" style="width:130px;height:130px"><img src="assets/ai_red.svg" alt=""/></span><span class="paren" style="font-size:180px">)</span></div>
+      <div style="font-size:150px; font-family:'Times New Roman',serif;">= 1 −</div>
+      <div class="P" style="font-size:190px">𝒫</div>
+      <div class="args"><span class="paren" style="font-size:180px">(</span><span class="ai" style="width:130px;height:130px"><img src="assets/ai_red.svg" alt=""/></span><span class="comma">,</span><span class="ai" style="width:130px;height:130px"><img src="assets/ai_orange.svg" alt=""/></span><span class="paren" style="font-size:180px">)</span></div>
+    </div>
+    <div style="text-align:right; padding-right:160px; margin-top:20px; font-family:var(--display); font-style:italic; font-weight:700; font-size:72px; color:#4b6fae;">Axiom of Probability!</div>
+  </div>
+
+  <!-- step 1: three-line derivation -->
+  <div class="st deriv" data-from="1" data-upto="1">
+    <div></div>
+    <div class="bigmath">
+      <div class="op"><span class="w c-pol">min</span><span class="ai sub"><img src="assets/ai_orange.svg" alt=""/></span></div>
+      <div class="op"><span class="w c-adv">max</span><span class="ai sub"><img src="assets/ai_red.svg" alt=""/></span></div>
+      <div class="P">𝒫</div><div class="args"><span class="paren">(</span><span class="ai"><img src="assets/ai_orange.svg" alt=""/></span><span class="comma">,</span><span class="ai"><img src="assets/ai_red.svg" alt=""/></span><span class="paren">)</span></div>
+    </div>
+    <div class="eq">=</div>
+    <div class="bigmath">
+      <div class="op" style="margin-left:150px"><span class="w c-adv">max</span><span class="ai sub"><img src="assets/ai_red.svg" alt=""/></span></div>
+      <div style="font-size:120px; font-family:'Times New Roman',serif;">1 −</div>
+      <div class="P">𝒫</div><div class="args"><span class="paren">(</span><span class="ai"><img src="assets/ai_red.svg" alt=""/></span><span class="comma">,</span><span class="ai"><img src="assets/ai_orange.svg" alt=""/></span><span class="paren">)</span></div>
+    </div>
+    <div class="eq">=</div>
+    <div class="bigmath">
+      <div class="op" style="margin-left:150px"><span class="w c-adv">min</span><span class="ai sub"><img src="assets/ai_red.svg" alt=""/></span></div>
+      <div class="P">𝒫</div><div class="args"><span class="paren">(</span><span class="ai"><img src="assets/ai_red.svg" alt=""/></span><span class="comma">,</span><span class="ai"><img src="assets/ai_orange.svg" alt=""/></span><span class="paren">)</span></div>
+    </div>
+  </div>
+  <div class="st proof" data-from="1" data-upto="1"><b>Proof Idea</b>: Both players induce the same sequence of iterates, so we only need to keep track of one!</div>
+
+  <!-- step 2: min_π P(π, π_{t-1}) -->
+  <div class="st abs" data-from="2" style="left:0; right:0; top:330px;">
+    <div class="bigmath">
+      <div class="op"><span class="w c-pol">min</span><span class="ai sub"><img src="assets/ai_orange.svg" alt=""/></span></div>
+      <div class="P">𝒫<img class="j" src="assets/ai_blue.svg" alt=""/></div>
+      <div class="args"><span class="paren">(</span><span class="ai"><img src="assets/ai_orange.svg" alt=""/></span><span class="comma">,</span>
+        <span class="ai" style="opacity:.6; position:relative;"><img src="assets/ai_orange.svg" alt=""/><span style="position:absolute; left:120px; bottom:-60px; font-family:var(--display); font-style:italic; font-size:90px; color:var(--pol); opacity:1; white-space:nowrap;">t − 1</span></span>
+        <span class="paren" style="margin-left:120px">)</span></div>
+    </div>
+  </div>
+  <div class="st abs center" data-from="2" style="top:800px; font-family:var(--display); font-style:italic; font-size:54px; color:var(--ink-soft);">One policy, playing against its own previous iterate.</div>
+
+  <div class="cite">[Swamy et al. ’24]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: INFORMAL THEOREM  (draft p.19), moved after Thanks
+     ===================================================== -->
+<section class="slide backup no-road" data-stages="1">
+  <div class="ft"><span class="tag">Backup ·</span> <b style="font-style:italic">Informal Theorem:</b> <span class="c-pol"><b>Self-Play</b></span> Computes MWs</div>
+  <div class="thm">
+    <div class="reveal">Let $\mathbb{A}_\pi$ be a no-regret algorithm with regret bound $\mathrm{Reg}_\pi(T)$. For $t \in [T]$,</div>
+    <div class="reveal d2" style="position:relative;">
+      <span class="box">$r_t(\xi) \leftarrow \mathbb{E}_{s_0\sim\rho_0,\ \xi'\sim\pi_t|s_0}\big[\mathcal{P}(\xi,\xi' \mid s_0)\big]$</span>
+      <span class="sp" style="right:60px; top:20px;">Self-Play!</span>
+    </div>
+    <div class="reveal d2">$\pi_{t+1} \leftarrow \mathbb{A}_\pi(r_{1:t})$</div>
+    <div class="reveal d3">Then, $\bar\pi$ (the mixture of $\pi_{1:T}$) is a $2\,\mathrm{Reg}_\pi(T)/T$-approx. MW.</div>
+    <div class="ext st" data-from="1"><b>Extensions</b> to (1) handle multi-dimensional preferences (e.g., rubric rewards) via
+      Blackwell Approachability, (2) coverage conditions on preference data for equilibrium computation,
+      (3) gap-dependent fast rates under consistent preferences!</div>
+  </div>
+  <div class="cite">[Swamy et al. ’24]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: SPO PSEUDO-CODE
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> SPO Algorithm</div>
+  <div class="card" style="--c:var(--pol); left:360px; top:200px; width:1200px;">
+    <div class="k">Algorithm · repeat each round</div>
+    <ol class="algo">
+      <li>For each prompt $x$, sample $N$ answers $y_1,\dots,y_N \sim \pi_t(\cdot\mid x)$.</li>
+      <li>Ask the judge to compare <b>every pair</b> (both orders, to cancel position bias).</li>
+      <li>Reward each answer by its <b>win rate</b>:<br/>$r(y_i) = \tfrac{1}{N-1}\sum_{j\ne i} \mathcal{P}(y_i \succ y_j \mid x)$</li>
+      <li>Update $\pi_t$ with any RL algorithm (PPO, GRPO, …).</li>
+    </ol>
+  </div>
+  <div class="cite">[Swamy et al. ’24]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: DNO VS. THE USUAL RECIPES (answers "how does this compare to reward optimization?")
+     Rosset et al. '24 (arXiv 2404.03715), Table 2 (Tables/ablation_alpaca_results.tex):
+     controlled setting, all from Orca-2.5 SFT epoch 1, UltraFeedback prompts, GPT-4-Turbo annotator.
+     Self-Rewarding 70B row is quoted from Yuan et al. '24 (not controlled).
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> DNO vs. the Usual Recipes (same start, same data)</div>
+  <div class="abs" style="left:650px; top:185px; width:820px; font-family:var(--display); font-style:italic; font-weight:700; font-size:38px;">AlpacaEval 2 win rate vs. GPT-4 (%)</div>
+  <div class="abs" style="left:1470px; top:185px; width:150px; text-align:center; font-family:var(--display); font-style:italic; font-weight:700; font-size:38px;">LC</div>
+  <div class="brow" style="left:90px; top:250px;"><div class="bl" style="font-size:38px;">Orca-2.5 SFT (start)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#8a857c; width:191px; ">7.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">10.8</div></div>
+  <div class="brow" style="left:90px; top:330px;"><div class="bl" style="font-size:38px;">+ more SFT on preferred answers</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#8a857c; width:218px; ">8.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">11.6</div></div>
+  <div class="brow" style="left:90px; top:410px;"><div class="bl" style="font-size:38px;">Offline DPO (4 epochs)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#4ba9c3; width:498px; ">18.2</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">19.5</div></div>
+  <div class="brow" style="left:90px; top:490px;"><div class="bl" style="font-size:38px;">SPIN (iter 3)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#4ba9c3; width:441px; ">16.1</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">16.2</div></div>
+  <div class="brow" style="left:90px; top:570px;"><div class="bl" style="font-size:38px;">Self-Rewarding <b>70B</b> (iter 3)*</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#b9b3a6; width:559px; background:repeating-linear-gradient(45deg,#b9b3a6 0 10px,#cfc9bc 10px 20px); color:var(--ink);">20.4</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">–</div></div>
+  <div class="brow" style="left:90px; top:650px;"><div class="bl" style="font-size:38px;"><b>DNO</b> (iter 3)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:var(--pol); width:683px; ">25.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">22.6</div></div>
+  <div class="card" style="--c:var(--pol); left:90px; top:745px; width:1050px;">
+    <div class="k">Takeaway</div>
+    <div class="b" style="color:var(--ink); font-size:34px; margin-top:8px;">Same start, prompts and annotator: training <b>on-policy</b> (DNO) beats offline DPO by <b>+6.8</b> (+3.1 length-controlled).</div>
+  </div>
+  <div class="abs" style="left:1190px; top:760px; width:660px; font-family:var(--body); font-size:25px; line-height:1.45; color:var(--ink-soft);">
+    • All rows except * start from the Orca-2.5 7B SFT model, with UltraFeedback prompts and a GPT-4-Turbo annotator.<br/>
+    • Offline DPO reuses fixed pairs; DNO samples fresh pairs from the current policy each iteration.<br/>
+    • *From a different paper and setup; shown for scale only.
+  </div>
+  <div class="cite">[Rosset et al. ’24, Table 2]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: SP3F IMPLEMENTATION DETAILS (moved from the Recipe slide)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> SP3F Implementation Details</div>
+  <div class="card" style="--c:var(--pol); left:240px; right:240px; top:220px;">
+    <ul class="b" style="font-size:38px; line-height:1.55; color:var(--ink);">
+      <li><b>Judge:</b> GPT-4o-mini, given the English reference answer</li>
+      <li><b>Policy:</b> Qwen2.5-7B, trained with GRPO, $N = 8$ samples per prompt</li>
+      <li><b>Position bias:</b> judge verdicts averaged over both answer orderings</li>
+      <li><b>Language reward is binary</b> at a 70% target-language threshold: a fractional version was <b>hacked by giving short answers</b></li>
+    </ul>
+  </div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: SP3F DATA BUDGET — WHAT COUNTS AS A SAMPLE?
+     Unit confirmed by Lintang (Nov 2026): a sample = one (problem, answer) pair; 125K for SP3F.
+     Steps × batch from paper §3 / Table 5 and scripts/train_{sft,grpo}.sh. Qwen numbers: Qwen2.5 tech report §4.1–4.3.
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> SP3F Data: What Counts as a <b>Sample</b>?</div>
+  <table class="tbl sm abs" style="left:90px; top:180px; width:1740px;">
+    <tr><th></th><th class="c-pol">SP3F-7B</th><th style="color:#8064a2;">Qwen2.5-7B-Instruct</th></tr>
+    <tr><td><b>Sample</b></td><td>one (problem, answer) pair</td><td>one (query, response) SFT example</td></tr>
+    <tr class="hi"><td><b>Training set</b></td><td><b>125K</b> pairs: English DeepScaleR math, translated by <span style="white-space:nowrap;">GPT-5-Nano</span></td><td><b>1M+</b> SFT examples</td></tr>
+    <tr><td><b>Actually trained on</b></td><td>~16K SFT pairs (1,000 × 16)<br/>+ ~16K RL prompts (500 × 32), 8 rollouts each</td><td>1M+ SFT examples</td></tr>
+    <tr><td><b>Preference / RL data</b></td><td>self-play on those RL prompts</td><td>+ ~150K DPO pairs + GRPO (size not reported)</td></tr>
+    <tr><td><b>Not counted</b></td><td>translation + judge calls (GPT-4o-mini)</td><td>(none listed)</td></tr>
+  </table>
+  <div class="abs center" style="top:850px; font-family:var(--display); font-style:italic; font-size:40px; line-height:1.35;">
+    Same translated data, verifier-only RL (<b>+RLVR</b>): <b>57.8</b> · Qwen-Instruct: <b>55.9</b> · <span class="c-pol"><b>SP3F</b></span> (+ privileged judge): <b>61.9</b>
+  </div>
+  <div class="cite">[Sutawika, Swamy et al. ’26, Table 1; Qwen Team ’24]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: HOW THE "BOTH ANSWERS WRONG" PROBE IS BUILT (SP3F, §4.3, Table 3)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> How the “Both Answers Wrong” Test Is Built</div>
+
+  <!-- mix-and-match diagram -->
+  <div class="abs" style="left:90px; top:185px; width:900px; font-family:var(--display); font-style:italic; font-weight:700; font-size:40px;">Mix and match reasoning and final answers</div>
+  <div class="graft" style="left:90px; top:255px;">
+    <div class="gl">correct response</div><div class="seg ok">reasoning ✓</div><div class="seg ok sm">answer ✓</div>
+  </div>
+  <div class="graft" style="left:90px; top:345px;">
+    <div class="gl">wrong response</div><div class="seg bad">reasoning ✗</div><div class="seg bad sm">answer ✗</div>
+  </div>
+  <div class="abs" style="left:90px; top:445px; font-family:var(--display); font-style:italic; font-size:40px;">Probe: both end in a <b class="c-bad">wrong answer</b>, only the reasoning differs</div>
+  <div class="graft" style="left:90px; top:510px;">
+    <div class="gl">A</div><div class="seg ok">reasoning ✓</div><div class="seg bad sm">answer ✗</div>
+  </div>
+  <div class="graft" style="left:90px; top:590px;">
+    <div class="gl">A′</div><div class="seg bad">reasoning ✗</div><div class="seg bad sm">answer ✗</div>
+  </div>
+
+  <!-- why it matters -->
+  <div class="card" style="--c:var(--pol); left:1060px; top:190px; width:770px;">
+    <div class="k">Why it matters</div>
+    <div class="b" style="margin-top:8px; color:var(--ink);">Many real failures are “almost right”:</div>
+    <ul class="b" style="margin-top:4px;">
+      <li>arithmetic slip in the last step</li>
+      <li>mis-copied number or wrong format</li>
+      <li>right approach, derailed near the end</li>
+    </ul>
+    <div class="b" style="color:var(--ink);">A pass/fail reward gives <b>0</b> to all of them; the judge can still prefer the better reasoning.</div>
+    <div class="b" style="font-size:25px; color:var(--ink-faint); margin-top:18px;">Responses from Qwen2.5-7B + SFT. Middle row of the table: when both final answers are right, the reference does <b>not</b> help spot flawed reasoning.</div>
+  </div>
+
+  <!-- full table 3 -->
+  <table class="tbl sm abs" style="left:90px; top:750px;">
+    <tr><th>Judge picks the better response in…</th><th>with English ref.</th><th>without</th></tr>
+    <tr><td>reasoning ✓ answer ✓ &nbsp;vs.&nbsp; reasoning ✗ answer ✗</td><td><b>85.8</b></td><td>76.4</td></tr>
+    <tr><td>reasoning ✓ answer ✓ &nbsp;vs.&nbsp; reasoning ✗ answer ✓</td><td>77.2</td><td><b>81.1</b></td></tr>
+    <tr class="hi"><td>reasoning ✓ answer ✗ &nbsp;vs.&nbsp; reasoning ✗ answer ✗</td><td><b>59.9</b></td><td>46.5</td></tr>
+  </table>
+  <div class="cite">[Sutawika, Swamy et al. ’26, Table 3]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: SP3F IS IT JUST GAMING THE JUDGE? (Fig. 6)
+     Fig. 6 matrix, all judged by P_no-priv: P_priv-model vs P_no-priv-model 0.73, vs Instruct 0.57;
+     P_no-priv-model vs Instruct 0.54.
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> Is It Just <b>Gaming</b> the Judge?</div>
+  <div class="card" style="--c:var(--judge); left:90px; top:200px; width:1060px; height:640px; padding:28px 38px;">
+    <div class="k">The comparison</div>
+    <ol class="b" style="font-size:36px; line-height:1.45; color:var(--ink); margin-top:14px; padding-left:44px;">
+      <li style="margin-bottom:18px;">Train two models, changing only the judge:<br/><b>A</b> with the <b>privileged judge</b> (sees the English reference),<br/><b>B</b> with the <b>no-reference judge</b>.</li>
+      <li style="margin-bottom:18px;">Sample responses from A, B and Qwen2.5-7B-Instruct on the same prompts.</li>
+      <li style="margin-bottom:18px;">The <b>no-reference judge</b> (B’s own trainer) compares each pair and picks a winner.</li>
+      <li>Win rate = fraction of comparisons the first model wins.</li>
+    </ol>
+  </div>
+  <div class="abs" style="left:1230px; top:215px; width:560px; font-family:var(--display); font-style:italic; font-size:36px; color:var(--ink-soft);">Scored by the no-reference judge</div>
+  <table class="tbl abs" style="left:1230px; top:280px; width:560px;">
+    <tr><th>Pair</th><th>Win rate</th></tr>
+    <tr class="hi"><td><b>A</b> vs. <b>B</b></td><td><b>73%</b></td></tr>
+    <tr><td><b>A</b> vs. Instruct</td><td>57%</td></tr>
+    <tr><td><b>B</b> vs. Instruct</td><td>54%</td></tr>
+  </table>
+  <div class="note" style="left:90px; right:90px; top:880px; text-align:center; font-size:44px;">B’s own trainer still prefers A, so A isn’t just exploiting the privileged judge.</div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: SP3F ON UNSEEN LANGUAGES (moved from the "Biggest Gains Where Data Is Scarcest" footnote)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> SP3F on <b>Unseen</b> Languages</div>
+  <div class="card" style="--c:var(--judge); left:240px; right:240px; top:220px;">
+    <ul class="b" style="font-size:38px; line-height:1.55; color:var(--ink);">
+      <li><b>Unseen languages:</b> af, gu, he, nl, pa, tl, tr, vi (not in SP3F’s training set)</li>
+      <li><b>Belebele average:</b> 39.9 → 58.3 (Qwen-Instruct → SP3F)</li>
+      <li><b>SP3F wins on 7 of 8</b>; the exception is <b>Gujarati</b>, which drops (30.6 → 19.2)</li>
+      <li><b>Caveat:</b> these languages may still appear in pretraining</li>
+    </ul>
+  </div>
+  <div class="cite">[Sutawika, Swamy et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: 4. PROBLEM: CONFLICTING PREFERENCES  (draft pp.7–8)
+     0: rock > scissors > paper > rock  · 1: no reward model fits
+     ===================================================== -->
+<section class="slide backup no-road" data-stages="1">
+  <div class="ft"><span class="tag">Backup ·</span> <span class="tag">Problem:</span> Conflicting Preferences</div>
+
+  <div class="bubble tail-bl" style="left:200px; top:230px; width:460px; height:200px;"><span class="rps">🪨</span><span class="gt">≻</span><span class="rps">✂️</span></div>
+  <div class="bubble tail-bl" style="left:730px; top:230px; width:460px; height:200px;"><span class="rps">✂️</span><span class="gt">≻</span><span class="rps">📝</span></div>
+  <div class="bubble tail-bl" style="left:1260px; top:230px; width:460px; height:200px;"><span class="rps">📝</span><span class="gt">≻</span><span class="rps">🪨</span></div>
+
+  <div class="st abs" data-upto="0" style="left:840px; top:560px; width:240px;"><img src="assets/ai_blue.svg" alt="LLM judge" style="width:240px" /></div>
+
+  <div class="st abs" data-from="1" style="left:430px; top:480px; font-family:'Times New Roman',serif; font-style:italic; font-size:76px; line-height:1.5;">
+    <div>r(🪨) &gt; r(✂️)</div>
+    <div style="padding-left:300px;">r(✂️) &gt; r(📝)</div>
+    <div style="padding-left:600px;">r(📝) &gt; r(🪨) <span class="c-bad" style="font-style:normal; font-size:60px;">⇒ contradiction</span></div>
+  </div>
+  <div class="st abs center" data-from="1" style="bottom:118px; font-family:var(--display); font-style:italic; font-size:62px; color:var(--adv);">There is <b>no reward model</b> that fits the data ⇒ <b>no optimal policy</b>!</div>
+
+</section>
+
+<!-- =====================================================
+     BACKUP: 6. CLASSICAL SOLUTION: HARDEST TO BEAT  (draft p.10)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> <span class="tag">Problem:</span> Conflicting Preferences</div>
+  <div class="bubble tail-bl" style="left:500px; top:190px; width:300px; height:140px; border-width:6px;"><span class="rps" style="font-size:60px">🪨</span><span class="gt" style="font-size:72px">≻</span><span class="rps" style="font-size:60px">✂️</span></div>
+  <div class="bubble tail-bl" style="left:835px; top:190px; width:300px; height:140px; border-width:6px;"><span class="rps" style="font-size:60px">✂️</span><span class="gt" style="font-size:72px">≻</span><span class="rps" style="font-size:60px">📝</span></div>
+  <div class="bubble tail-bl" style="left:1170px; top:190px; width:300px; height:140px; border-width:6px;"><span class="rps" style="font-size:60px">📝</span><span class="gt" style="font-size:72px">≻</span><span class="rps" style="font-size:60px">🪨</span></div>
+
+  <div class="abs center reveal" style="top:400px; font-family:var(--display); font-style:italic; font-size:66px; line-height:1.5;">
+    <div style="color:var(--adv)">There is <b>no optimal policy</b> that always wins,</div>
+    <div class="c-good">but there is <b>a policy that is hardest to beat</b>!</div>
+  </div>
+  <div class="abs reveal d3" style="left:560px; top:730px; font-family:'Times New Roman',serif; font-style:italic; font-size:96px; color:var(--good);">π( · )</div>
+  <div class="unif reveal d3">
+    <div class="p">1<hr/>3</div><div class="p">1<hr/>3</div><div class="p">1<hr/>3</div>
+    <div class="row"><span>🪨</span><span>📝</span><span>✂️</span></div>
+  </div>
+</section>
+
+<!-- =====================================================
+     BACKUP: HOW MANY CRITERIA PER PROMPT? (WildChecklists = RLCF data used by PROSPER)
+     Counted by us: 2,000 prompts sampled evenly from huggingface.co/datasets/viswavi/wildchecklists
+     (51,071 prompts); one item per "(importance: N/100)". Mean 5.3, median 5, max 22.
+     Example: row 1015 (condensed wording).
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> How Many Criteria per Prompt?</div>
+  <div class="abs" style="left:90px; top:175px; width:820px; font-family:var(--display); font-style:italic; font-size:44px; line-height:1.3;">
+    About <b class="c-adv">5</b> on average <span class="c-soft" style="font-size:36px;">(median 5, mean 5.3; most prompts 4–6)</span>
+  </div>
+  <svg class="abs" style="left:60px; top:300px; width:860px; height:620px;" viewBox="0 0 860 620" role="img" aria-label="Criteria per prompt in WildChecklists (sample of 2,000 prompts): 3 or fewer 6%, 4 27%, 5 29%, 6 22%, 7 9%, 8 or more 7%."><line x1="80" x2="860" y1="520" y2="520" stroke="#1a1916" stroke-width="2"/><rect x="90" y="438.1" width="100" height="81.9" rx="6" fill="#a9a49a"/><rect x="90" y="512" width="100" height="8" fill="#a9a49a"/><text x="140.0" y="426.1" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#1a1916">6%</text><text x="140.0" y="560" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="30" fill="#1a1916">≤3</text><rect x="220" y="167.7" width="100" height="352.3" rx="6" fill="#a9a49a"/><rect x="220" y="512" width="100" height="8" fill="#a9a49a"/><text x="270.0" y="155.7" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#1a1916">27%</text><text x="270.0" y="560" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="30" fill="#1a1916">4</text><rect x="350" y="149.5" width="100" height="370.5" rx="6" fill="#f07a72"/><rect x="350" y="512" width="100" height="8" fill="#f07a72"/><text x="400.0" y="137.5" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#1a1916" font-weight="700">29%</text><text x="400.0" y="560" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="30" fill="#1a1916">5</text><rect x="480" y="231.4" width="100" height="288.6" rx="6" fill="#a9a49a"/><rect x="480" y="512" width="100" height="8" fill="#a9a49a"/><text x="530.0" y="219.4" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#1a1916">22%</text><text x="530.0" y="560" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="30" fill="#1a1916">6</text><rect x="610" y="401.7" width="100" height="118.3" rx="6" fill="#a9a49a"/><rect x="610" y="512" width="100" height="8" fill="#a9a49a"/><text x="660.0" y="389.7" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#1a1916">9%</text><text x="660.0" y="560" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="30" fill="#1a1916">7</text><rect x="740" y="430.3" width="100" height="89.7" rx="6" fill="#a9a49a"/><rect x="740" y="512" width="100" height="8" fill="#a9a49a"/><text x="790.0" y="418.3" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="28" fill="#1a1916">7%</text><text x="790.0" y="560" text-anchor="middle" font-family="Source Serif 4, Georgia, serif" font-size="30" fill="#1a1916">8+</text><text x="470" y="610" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-size="36" fill="#1a1916">criteria per prompt</text></svg>
+  <div class="card" style="--c:var(--adv); left:990px; top:180px; width:840px; padding:22px 32px 26px;">
+    <div class="k">Example checklist</div>
+    <div style="font-family:var(--display); font-style:italic; font-size:32px; line-height:1.3; margin-top:8px; color:var(--ink);">“Write a letter to my landlord proposing a schedule to settle overdue rent, and thank them for letting me pay late.”</div>
+    <ol style="margin:16px 0 0 34px; font-family:var(--body); font-size:27px; line-height:1.45; color:var(--ink-soft);">
+      <li>Clear proposal to settle the overdue rent</li>
+      <li>Detailed repayment schedule</li>
+      <li>Thanks the landlord for allowing the delay</li>
+      <li>Formatted as a formal letter</li>
+      <li><i>On-topic, with a tone that fits the request</i> <span style="color:var(--ink-faint);">(added to every checklist)</span></li>
+    </ol>
+  </div>
+  <div class="abs" style="left:990px; top:770px; width:840px; font-family:var(--body); font-size:24px; line-height:1.45; color:var(--ink-faint);">Our count over 2,000 prompts sampled from the public WildChecklists release (51K prompts). Checklists are generated per prompt by Qwen2.5-72B-Instruct; each item also carries an importance weight, which RLCF uses and PROSPER does not.</div>
+  <div class="cite">[Viswanathan et al. ’25; Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: WHY THE WORST CHECK? (moved from the main "Rubric Judges Give Many Preferences" slide)
+     Toy numbers are the illustrative example from the paper's
+     earlier draft (two criteria, three responses).
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> Per-Check Judges and the <b>Worst</b> Check</div>
+  <div class="abs" style="left:110px; top:185px; width:1700px; font-family:var(--display); font-size:46px; line-height:1.4;">
+    Ask the judge about <b>each check separately</b>, and a comparison becomes a vector:
+    <div style="text-align:center; font-size:50px; margin:8px 0;">$\mathcal{P}(y \succ y' \mid x) \in [0,1]^{m(x)}$, one entry per check</div>
+    <span class="c-soft" style="font-style:italic; font-size:40px;">Fewer cycles than one overall score, but each check can still be inconsistent.</span>
+  </div>
+  <div class="abs" style="left:110px; top:530px; font-family:var(--display); font-style:italic; font-weight:700; font-size:42px;">Toy example: worst-case win rate on each criterion</div>
+  <table class="tbl abs" style="left:110px; top:600px;">
+    <tr><th>Response</th><th>Concise</th><th>Thorough</th><th>Worst</th></tr>
+    <tr><td>A</td><td>0.7</td><td class="bad">0.1</td><td class="bad">0.1</td></tr>
+    <tr><td>B</td><td class="bad">0.1</td><td>0.7</td><td class="bad">0.1</td></tr>
+    <tr class="good"><td>C</td><td>0.3</td><td>0.3</td><td>0.3</td></tr>
+  </table>
+  <div class="note" style="left:1080px; top:620px; width:760px;">An equal-weight average <b>ties</b> all three.<br/>Asking for the best <b>worst</b> criterion picks <b class="c-good">C</b>.</div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: MAXENTBW OBJECTIVE AND PROSPER (moved from the main "Idea: The Max-Entropy Blackwell Winner" slide)
+     0: objective · 1: PROSPER + headline results (Table 1, Fig. 3)
+     ===================================================== -->
+<section class="slide backup no-road" data-stages="1">
+  <div class="ft"><span class="tag">Backup ·</span> MaxEntBW Objective and PROSPER</div>
+  <div class="abs center reveal" style="top:150px; font-size:62px;">
+    \[ \color{#e88a3c}{\max_{\pi}}\ \color{#3f9fb8}{\min_{w(x)\in\Delta}}\ \color{#f07a72}{\min_{\pi'}}\ \mathbb{E}_x\Big[\big\langle \color{#3f9fb8}{w(x)},\, \mathcal{P}(\color{#e88a3c}{\pi} \succ \color{#f07a72}{\pi'} \mid x)\big\rangle + \beta\, \mathrm{KL}\big(\color{#f07a72}{\pi'}\,\|\,\pi_{\text{ref}}\big)\Big] \]
+  </div>
+  <div class="abs reveal d2" style="left:120px; right:120px; top:350px; display:flex; justify-content:space-between; font-family:var(--display); font-style:italic; font-size:42px; text-align:center;">
+    <div style="width:500px;" class="c-pol"><b>our policy</b></div>
+    <div style="width:500px;" class="c-judge"><b>worst criterion</b>, per prompt</div>
+    <div style="width:500px;" class="c-adv"><b>a nearby challenger</b> (kept close by KL)</div>
+  </div>
+  <div class="abs center reveal d3" style="top:450px; font-family:var(--display); font-style:italic; font-weight:700; font-size:54px; color:var(--good);">Beats every nearby policy, whichever criterion it is judged on.</div>
+  <div class="st layer" data-from="1">
+    <div class="card" style="--c:var(--adv); left:90px; top:570px; width:760px; height:360px;">
+      <div class="k">PROSPER: one player, no adversarial training</div>
+      <ul class="b">
+        <li>the challenger has a closed form</li>
+        <li>the worst criterion is a single check</li>
+        <li>each update is a simple regression</li>
+      </ul>
+    </div>
+    <table class="tbl sm abs" style="left:900px; top:585px;">
+      <tr><th>Qwen2.5-7B-Instruct</th><th>Arena-Hard</th><th>AlpacaEval</th></tr>
+      <tr><td>base</td><td>42.4</td><td>37.1</td></tr>
+      <tr><td>+ RLCF (weighted checklist)</td><td>42.5</td><td>41.4</td></tr>
+      <tr class="hi"><td>+ PROSPER</td><td>49.2</td><td>55.4</td></tr>
+    </table>
+    <div class="abs" style="left:900px; top:860px; width:960px; font-family:var(--display); font-style:italic; font-size:36px; color:var(--ink-soft);">Judge win rate: <b>73%</b> vs. base, <b>68%</b> vs. RLCF</div>
+  </div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: BLACKWELL WINNER → MAXENTBW (paper §2)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> From Blackwell Winner to MaxEntBW</div>
+  <div class="bk">
+    <div class="row"><span class="lbl3">Multi-objective judge:</span> $\mathcal{P}: \mathcal{Y}\times\mathcal{Y}\times\mathcal{X} \to [0,1]^{m(x)}$, no transitivity assumed on any coordinate.</div>
+    <div class="row"><span class="lbl3">ℓ∞ Blackwell Winner</span> [Bhatia et al. ’20] (target set $[p,\infty]^m$, linearized):
+      <div class="m">$\max_{\pi}\ \min_{w:\mathcal{X}\to\Delta^{m(x)}}\ \min_{\pi'}\ \mathbb{E}_x\big[\langle w(x), \mathcal{P}(\pi\succ\pi'\mid x)\rangle\big]$</div></div>
+    <div class="row"><span class="lbl3">Problem:</span> a best-responding $\pi'$ is infeasible at LLM scale, and an unconstrained adversary makes every policy look bad.</div>
+    <div class="row"><span class="lbl3">MaxEntBW:</span> $\pi^\star \in \arg\max_\pi V(\pi)$, with
+      <div class="m">$V(\pi) = \min_{w}\ \min_{\pi'}\ \mathbb{E}_x\big[\langle w(x), \mathcal{P}(\pi\succ\pi'\mid x)\rangle + \beta\, D_{\mathrm{KL}}(\pi'(x)\,\|\,\pi_{\mathrm{ref}}(x))\big]$</div></div>
+    <div class="row c-bad"><span class="lbl3">No minimax theorem</span> under the worst case over objectives [Blackwell ’56]: order of play matters, so SPO’s self-play argument does not carry over.</div>
+  </div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: PROSPER IN THREE STEPS (paper §3, Alg. 1, Thm. 3.2)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> PROSPER in Three Steps</div>
+  <div class="bk">
+    <div class="row"><span class="lbl3 c-adv">1. Closed-form challenger</span> (entropy regularization, Ziebart et al. ’08):
+      <div class="m">$\pi'^\star(y'\mid x) \propto \pi_{\mathrm{ref}}(y'\mid x)\,\exp\!\big(-\langle w(x), \mathcal{P}_\pi(y'\mid x)\rangle/\beta\big) \;\Rightarrow\; \max_\pi \min_w \mathbb{E}_x\big[-\beta \log Z(w,\pi\mid x)\big]$</div></div>
+    <div class="row"><span class="lbl3 c-judge">2. Worst weight is a vertex:</span> the objective is concave in $w$, so take the single worst check per prompt, $k^\star(x)$. Three players become <b>one</b>.</div>
+    <div class="row"><span class="lbl3 c-pol">3. Mirror descent via regression</span> (REBEL, Gao et al. ’24): the objective is concave in $\pi$; each step regresses
+      <div class="m">$\tfrac{1}{\eta}\Big(\ln\tfrac{\pi_\theta(z\mid x)}{\pi_{\theta_t}(z\mid x)} - \ln\tfrac{\pi_\theta(z'\mid x)}{\pi_{\theta_t}(z'\mid x)}\Big) \approx \hat g_t(x,z) - \hat g_t(x,z')$</div></div>
+    <div class="row"><span class="lbl3">Guarantee (informal):</span> if each regression is solved to in-distribution error $\epsilon$, then after $T$ rounds some iterate is within $O(\sqrt{1/T})$ plus an $\epsilon$-term (scaled by how well $\pi_{\mathrm{ref}}$ covers $\pi^\star$) of the optimal game value.</div>
+  </div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: PROSPER RESULTS + ABLATIONS (Table 1, Fig. 3)
+     JC = one joint score for the whole checklist (no multi-objective)
+     VB = fixed competitor π_ref (no game)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> PROSPER Results and Ablations (7B)</div>
+  <table class="tbl abs" style="left:50%; transform:translateX(-50%); top:200px; white-space:nowrap;">
+    <tr><th></th><th>AH</th><th>AH (SC)</th><th>AE</th><th>AE (LC)</th></tr>
+    <tr><td>Qwen2.5-7B-Instruct</td><td>42.4</td><td>44.2</td><td>37.1</td><td>25.3</td></tr>
+    <tr><td>+ RLCF</td><td>42.5</td><td>43.9</td><td>41.4</td><td>17.2</td></tr>
+    <tr><td>+ PROSPER-JC</td><td>44.2</td><td>42.0</td><td>55.3</td><td><b>38.2</b></td></tr>
+    <tr><td>+ PROSPER-VB</td><td>47.6</td><td>45.5</td><td>51.2</td><td>33.6</td></tr>
+    <tr class="hi"><td>+ PROSPER</td><td>49.2</td><td>46.1</td><td>55.4</td><td>37.6</td></tr>
+  </table>
+  <div class="abs" style="left:310px; top:700px; width:1300px; font-family:var(--body); font-size:26px; line-height:1.45; color:var(--ink-soft);">
+    AH = Arena-Hard, AE = AlpacaEval 2.0, judged by GPT-5-mini.
+    <b>SC / LC</b>: scores adjusted so wins from style don’t count: answer length for LC; length plus headers, bold and lists for SC.<br/>
+    <b>JC</b>: one joint score for the whole checklist (drops multi-objective). <b>VB</b>: fixed competitor $\pi_{\mathrm{ref}}$ (drops the game).
+    Training: WildChecklists, Qwen3-14B judge.</div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: HEAD-TO-HEAD WIN RATES — WHICH JUDGE? (PROSPER paper §4.3, Fig. "winrate_matrix")
+     Qwen3-14B judge, same prompt template as training; 500 held-out prompts; pairwise, averaged per model pair.
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> Head-to-Head Win Rates: Which Judge?</div>
+  <div class="card" style="--c:var(--judge); left:90px; top:185px; width:820px; padding:24px 34px 28px;">
+    <div class="k">How it is measured</div>
+    <ul class="b" style="font-size:30px; line-height:1.5; color:var(--ink); margin-top:12px;">
+      <li><b>Judge:</b> Qwen3-14B, with the <b>same prompt template</b> used in training</li>
+      <li><b>Data:</b> 500 held-out prompts</li>
+      <li><b>Protocol:</b> the judge compares the two models’ responses on each prompt; win rates are averaged over prompts</li>
+    </ul>
+  </div>
+  <div class="abs" style="left:90px; top:640px; width:820px; font-family:var(--display); font-style:italic; font-size:34px; line-height:1.35; color:var(--ink);">
+    <b class="c-bad">Caveat:</b> this is the <b>training judge</b>, so it may favor methods trained on it. For an independent check, see Arena-Hard and AlpacaEval, judged by <b>GPT-5-mini</b>.
+  </div>
+  <div class="abs" style="left:1000px; top:190px; font-family:var(--display); font-style:italic; font-weight:700; font-size:40px;">Win rate (row vs. column), 7B</div>
+  <table class="tbl sm abs" style="left:1000px; top:250px;">
+    <tr><th></th><th>PROS.</th><th>VB</th><th>JC</th><th>RLCF</th><th>Base</th></tr>
+    <tr class="hi"><td>PROSPER</td><td>–</td><td>.57</td><td>.53</td><td><b>.68</b></td><td><b>.73</b></td></tr>
+    <tr><td>VB</td><td>.43</td><td>–</td><td>.46</td><td>.66</td><td>.71</td></tr>
+    <tr><td>JC</td><td>.47</td><td>.54</td><td>–</td><td>.68</td><td>.72</td></tr>
+    <tr><td>RLCF</td><td>.32</td><td>.34</td><td>.32</td><td>–</td><td>.57</td></tr>
+    <tr><td>Base</td><td>.27</td><td>.29</td><td>.28</td><td>.43</td><td>–</td></tr>
+  </table>
+  <div class="abs" style="left:1000px; top:690px; width:830px; font-family:var(--body); font-size:24px; line-height:1.45; color:var(--ink-faint);"><b>VB</b>: fixed competitor π<sub>ref</sub> (no game). <b>JC</b>: one joint score for the whole checklist (no multi-objective). Base: Qwen2.5-7B-Instruct.</div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: NO REGRESSIONS (Table 2)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> No Regressions Out of Domain (7B)</div>
+  <table class="tbl abs" style="left:160px; top:220px;">
+    <tr><th></th><th>IFEval</th><th>MMLU</th><th>ARC</th><th>HellaSwag</th><th>TruthfulQA</th><th>Avg</th></tr>
+    <tr><td>Qwen2.5-7B-Instruct</td><td>71.2</td><td>63.4</td><td>85.2</td><td>74.5</td><td>68.4</td><td>72.6</td></tr>
+    <tr><td>+ RLCF</td><td>67.8</td><td>63.5</td><td>85.1</td><td>74.2</td><td>66.0</td><td>71.3</td></tr>
+    <tr><td>+ PROSPER-JC</td><td>69.9</td><td>63.4</td><td>85.4</td><td>74.2</td><td>65.6</td><td>71.7</td></tr>
+    <tr><td>+ PROSPER-VB</td><td>73.8</td><td>63.4</td><td>85.3</td><td>74.0</td><td>65.6</td><td>72.3</td></tr>
+    <tr class="hi"><td>+ PROSPER</td><td>69.5</td><td>63.4</td><td>85.5</td><td>74.1</td><td>66.0</td><td>71.7</td></tr>
+  </table>
+  <div class="note" style="left:160px; right:160px; top:760px; text-align:center;">Knowledge and commonsense stay within about a point. The objective is not so adversarial that it makes the policy overly conservative.</div>
+  <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+</main>
+</div>
+
+<nav class="nav-dots" aria-label="Slide navigation"></nav>
+<div class="deck-controls"><span class="counter" id="counter"></span></div>
+<div class="edit-hotzone" aria-hidden="true"></div>
+<button class="edit-toggle" id="editToggle" title="Edit mode (E)">edit</button>
+
+<script>
+/* ===========================================
+   SLIDE PRESENTATION CONTROLLER
+   - Scales the 1920×1080 stage to the window
+   - → / Space / PgDn: next build step, then next slide
+   - ← / PgUp: previous step / slide · Home / End
+   - Touch swipe + mouse wheel
+   - URL hash #n jumps to slide n
+   =========================================== */
+class SlidePresentation {
+  constructor() {
+    this.slides = [...document.querySelectorAll('.slide')];
+    /* visible slide number, bottom-left (title slide excluded) */
+    this.slides.forEach((el, n) => { if (n === 0) return; const d = document.createElement('div'); d.className = 'pgnum'; d.textContent = n + 1; el.appendChild(d); });
+    this.stage = document.getElementById('deckStage');
+    this.counter = document.getElementById('counter');
+    this.i = 0; this.step = 0;
+    this.setupStageScale(); this.setupNav(); this.setupDots();
+    /* #n opens slide n; #n.k opens slide n at build step k */
+    const [h, k] = location.hash.slice(1).split('.').map(v => parseInt(v, 10));
+    this.show(Number.isFinite(h) ? h - 1 : 0, Number.isFinite(k) ? k : 0);
+  }
+  setupStageScale() {
+    const scale = () => {
+      const f = Math.min(innerWidth / 1920, innerHeight / 1080);
+      this.stage.style.transform = `translate(${(innerWidth - 1920 * f) / 2}px, ${(innerHeight - 1080 * f) / 2}px) scale(${f})`;
+    };
+    scale(); addEventListener('resize', scale);
+  }
+  setupDots() {
+    /* One dot per slide; a thin divider before each slide that opens a section. */
+    const nav = document.querySelector('.nav-dots'); this.dots = [];
+    this.slides.forEach((s, j) => {
+      if (j > 0 && s.dataset.section) { const d = document.createElement('div'); d.className = 'section-divider'; d.title = s.dataset.section; nav.appendChild(d); }
+      const b = document.createElement('button'), ft = s.querySelector('.ft');
+      const name = (ft ? ft.textContent : (s.dataset.section || '')).replace(/\s+/g, ' ').trim() || `Slide ${j + 1}`;
+      b.title = `${j + 1}. ${name}`; b.setAttribute('aria-label', b.title);
+      b.addEventListener('click', e => { e.stopPropagation(); this.show(j, 0); });
+      nav.appendChild(b); this.dots.push(b);
+    });
+  }
+  stages(s) { return parseInt(s.dataset.stages || '0', 10); }
+  applySteps(s, k) {
+    s.dataset.stage = k;
+    s.querySelectorAll('.st').forEach(el => {
+      const from = parseInt(el.dataset.from ?? '0', 10);
+      const upto = el.dataset.upto !== undefined ? parseInt(el.dataset.upto, 10) : Infinity;
+      el.classList.toggle('on', k >= from && k <= upto);
+    });
+    /* Slide 12: slide the language pie left once the Q/A appears */
+    const pie = s.querySelector('#langPie'), leg = s.querySelector('#langLegend');
+    if (pie) { const left = k >= 2 ? 160 : 660; pie.style.left = left + 'px';
+      leg.style.left = (k >= 2 ? 160 : 330) + 'px'; leg.style.gridTemplateColumns = k >= 2 ? 'auto' : 'repeat(3, auto)'; leg.style.top = (k >= 2 ? 775 : 790) + 'px'; }
+  }
+  show(i, step) {
+    this.i = Math.max(0, Math.min(i, this.slides.length - 1));
+    const s = this.slides[this.i];
+    this.step = step === 'last' ? this.stages(s) : step;
+    this.slides.forEach((x, j) => { x.classList.toggle('active', j === this.i); x.classList.toggle('visible', j === this.i); });
+    this.applySteps(s, this.step);
+    this.counter.textContent = `${this.i + 1} / ${this.slides.length}`;
+    this.dots.forEach((d, j) => d.classList.toggle('active', j === this.i));
+    history.replaceState(null, '', '#' + (this.i + 1));
+  }
+  next() { const s = this.slides[this.i]; if (this.step < this.stages(s)) { this.step++; this.applySteps(s, this.step); } else if (this.i < this.slides.length - 1) this.show(this.i + 1, 0); }
+  prev() { const s = this.slides[this.i]; if (this.step > 0) { this.step--; this.applySteps(s, this.step); } else if (this.i > 0) this.show(this.i - 1, 'last'); }
+  setupNav() {
+    addEventListener('keydown', e => {
+      if (e.target.isContentEditable) return;
+      if (['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key)) { e.preventDefault(); this.next(); }
+      else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); this.prev(); }
+      else if (e.key === 'Home') this.show(0, 0);
+      else if (e.key === 'End') this.show(this.slides.length - 1, 'last');
+    });
+    let x0 = null;
+    addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) (dx < 0 ? this.next() : this.prev()); x0 = null; });
+    let lock = false;
+    addEventListener('wheel', e => { if (lock || Math.abs(e.deltaY) < 30) return; lock = true; (e.deltaY > 0 ? this.next() : this.prev()); setTimeout(() => lock = false, 600); }, { passive: true });
+  }
+}
+const deck = new SlidePresentation();
+
+/* ===========================================
+   INLINE EDITING
+   Hover the top-left corner (or press E) to toggle.
+   Ctrl/Cmd+S downloads the edited HTML.
+   =========================================== */
+const editor = {
+  isActive: false,
+  targets() { return document.querySelectorAll('.ft, .cite, .bubble, .lab, .legend span, .chartnote, .thm > div, h1, h2, p, .sub, .who, .aff, .joint, .goal'); },
+  toggleEditMode() {
+    this.isActive = !this.isActive;
+    this.targets().forEach(el => el.contentEditable = this.isActive ? 'true' : 'false');
+    document.getElementById('editToggle').classList.toggle('active', this.isActive);
+  },
+  save() {
+    if (this.isActive) this.toggleEditMode();
+    const blob = new Blob(['<!DOCTYPE html>\n' + document.documentElement.outerHTML], { type: 'text/html' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'index.html' });
+    a.click();
+  }
+};
+const hot = document.querySelector('.edit-hotzone'), tog = document.getElementById('editToggle');
+let hideT = null;
+const hideLater = () => { hideT = setTimeout(() => { if (!editor.isActive) tog.classList.remove('show'); }, 400); };
+hot.addEventListener('mouseenter', () => { clearTimeout(hideT); tog.classList.add('show'); });
+hot.addEventListener('mouseleave', hideLater);
+tog.addEventListener('mouseenter', () => clearTimeout(hideT));
+tog.addEventListener('mouseleave', hideLater);
+hot.addEventListener('click', () => editor.toggleEditMode());
+tog.addEventListener('click', () => editor.toggleEditMode());
+addEventListener('keydown', e => {
+  if ((e.key === 'e' || e.key === 'E') && !e.target.isContentEditable && !e.metaKey && !e.ctrlKey) editor.toggleEditMode();
+  if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); editor.save(); }
+});
+
+</script>
+</body>
+</html>
