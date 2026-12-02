@@ -414,6 +414,10 @@ body { font-family: var(--body); color: var(--ink); -webkit-font-smoothing: anti
 /* Pareto-plot arrows draw in */
 .pa { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .9s var(--ease) .1s, opacity .3s; }
 .pa.on { stroke-dashoffset: 0; }
+.rmcol { flex:1; display:flex; flex-direction:column; }
+.sum-slide .rmc { flex:none; }
+.sum { margin:26px 6px 0 30px; font-family:var(--display); font-style:italic; font-size:36px; line-height:1.3; color:var(--ink-soft); }
+.sum li { margin-top:14px; } .sum li::marker { color:var(--c); } .sum b { color:var(--ink); }
 /* ===========================================
    NAV DOTS (as in the DS_Agents deck): one dot per slide on the right edge,
    thin bars between sections (data-section), click to jump.
@@ -708,6 +712,7 @@ body:hover .counter { opacity: 1; }
   </div>
   <div class="abs center st" data-from="5" data-upto="5" style="top:890px; font-family:var(--display); font-style:italic; font-size:38px; color:var(--ink-soft);">For each prompt: sample <i>N</i> responses, ask the judge about <b style="color:var(--ink)">every pair</b>, and check whether the preferences form a <b class="c-bad">cycle</b>.</div>
   <div class="chartnote st" data-from="6" style="bottom:110px;">With 8 responses, most prompts contain a cycle, which is <b>not consistent with any scalar reward function</b>.</div>
+  <div class="foot st" data-from="5" style="width:960px; bottom:22px;"><b>Left:</b> WildChecklists prompts, Qwen2.5-7B-Instruct responses, Qwen3-14B judge (whole checklist). <b>Right:</b> SP3F math prompts, GPT-4o-mini judge (no reference).</div>
   <div class="cite st" data-from="5">[Zhang, Zhang et al. ’26; Sutawika, Swamy et al. ’26]</div>
 </section>
 
@@ -851,6 +856,7 @@ body:hover .counter { opacity: 1; }
       <b>Direct Nash Optimization</b>, built on <b class="c-pol">SPO</b>: a <b>7B</b> model (Orca-2.5), the first 7B to pass <b>30%</b> on both win rates.
     </div>
   </div>
+  <div class="foot" style="width:1400px; bottom:18px;">Start: Orca-2.5 7B SFT. Training: UltraFeedback prompts, GPT-4-Turbo annotator. AlpacaEval 2.0 judged by GPT-4-Turbo.</div>
   <div class="cite" style="bottom:20px;">[Rosset et al. ’24]</div>
 </section>
 
@@ -999,7 +1005,7 @@ body:hover .counter { opacity: 1; }
   <div class="card st rise" data-from="0" style="--c:#4ba9c3; left:90px; top:190px; width:520px; height:600px;">
     <div class="k">Stage 1 · SFT</div>
     <div class="h">Fine-tune on translated traces</div>
-    <div class="b" style="font-size:34px; margin-top:26px;">Translate English math problems and their reference solutions into <b>18 languages</b>, then fine-tune on them.</div>
+    <div class="b" style="font-size:34px; margin-top:26px;">Translate English math problems and their reference solutions into <b>18 languages</b>, then fine-tune Qwen2.5-7B on them.</div>
     <!-- <div class="b st rise" data-from="1" style="font-size:34px; color:var(--ink); margin-top:26px;"><b>Why:</b> raises the odds of a correct answer, so RL has something to learn from.</div> -->
   </div>
   <div class="card st rise" data-from="1" style="--c:var(--pol); left:650px; top:190px; width:1180px; height:600px;">
@@ -1018,6 +1024,7 @@ body:hover .counter { opacity: 1; }
       <span>$r_{\text{acc}}$ correct final answer</span><span>$r_{\text{fmt}}$ answer in <code style="font-family:var(--mono); font-size:24px;">\boxed{}</code></span><span>$r_{\text{lang}}$ in the target language</span>
     </div>
   </div>
+  <div class="foot" style="width:1200px;">Base: Qwen2.5-7B. Training data: DeepScaleR (AIME, AMC and other competition math), translated by <span style="white-space:nowrap">GPT-5-Nano</span>. Judge: GPT-4o-mini.</div>
   <div class="cite">[Sutawika, Swamy et al. ’26]</div>
 </section>
 
@@ -1046,6 +1053,7 @@ body:hover .counter { opacity: 1; }
     <div class="vlab st" data-from="2" style="--c:var(--crimson); left:1162px; top:690px;">coin flip</div>
   </div>
   <div class="note st rise" data-from="4" style="left:90px; top:790px; width:1740px; text-align:center; font-size:46px;">The judge still gives a direction: <b>signal during the cold start</b>.</div>
+  <div class="foot" style="width:1380px;">Responses: Qwen2.5-7B after SFT on translated math. Judge: GPT-4o-mini, with vs. without the English reference.</div>
   <div class="cite">[Sutawika, Swamy et al. ’26]</div>
 </section>
 
@@ -1076,6 +1084,7 @@ body:hover .counter { opacity: 1; }
     <div><b class="c-pol">125K</b> vs <b style="color:#8064a2">1M</b> samples</div>
     <div class="c-soft" style="font-style:italic; margin-top:10px;">under <b>1/8</b> of the data, higher accuracy <i>and</i> more answers in the target language</div>
   </div>
+  <div class="foot" style="width:1380px;">Base: Qwen2.5-7B. Training: DeepScaleR math problems translated into 18 languages; GPT-4o-mini judge. Scores averaged over MGSM, MT Math100, Belebele and Global MMLU Lite, across the 18 languages.</div>
   <div class="cite">[Sutawika, Swamy et al. ’26]</div>
 </section>
 
@@ -1099,7 +1108,7 @@ body:hover .counter { opacity: 1; }
       <div class="h">MT Math100 accuracy: 44.5 <span class="c-soft" style="font-weight:400;">(RL, verifiable rewards only)</span> → <span class="c-pol">56.8</span> <span class="c-soft" style="font-weight:400;">(+ judge)</span></div>
     </div>
   </div>
-  <div class="foot st" data-from="4">Average accuracy (%) over MGSM, MT Math100, Belebele and Global MMLU Lite, across 18 training languages.</div>
+  <div class="foot st" data-from="4" style="width:1380px;">Base: Qwen2.5-7B; judge: GPT-4o-mini. Average accuracy (%) over MGSM, MT Math100, Belebele and Global MMLU Lite, across 18 training languages.</div>
   <div class="cite">[Sutawika, Swamy et al. ’26]</div>
 </section>
 
@@ -1121,7 +1130,7 @@ body:hover .counter { opacity: 1; }
     </span>
     <span class="st" data-from="2" style="font-weight:700; color:var(--ink); transition-delay:1.1s;">higher-resource</span>
   </div>
-  <div class="foot" style="font-size:28px; color:var(--ink-soft);"><b>Language fidelity:</b> % of responses written in the target language.</div>
+  <div class="foot" style="font-size:26px; width:1380px; color:var(--ink-soft);"><b>Per language:</b> SP3F trained on that language alone (from Qwen2.5-7B); accuracy averaged over the 4 tasks. <b>Language fidelity:</b> % of responses written in the target language.</div>
   <div class="abs st rise" data-from="3" style="left:1350px; top:330px; width:520px; font-family:var(--display);">
     <div style="font-style:italic; font-weight:700; font-size:50px; line-height:1.15; color:var(--ink);">Better generalization to <b>unseen</b> languages</div>
     <div style="font-style:italic; font-size:32px; line-height:1.35; color:var(--ink-soft); margin-top:14px;">Reading comprehension (Belebele), 8 languages not in SP3F’s training set</div>
@@ -1258,9 +1267,38 @@ body:hover .counter { opacity: 1; }
     <div class="k" style="color:#5b6f8f;">Baseline · RLCF</div>
     <div class="b" style="font-size:31px; margin-top:10px;">Judge <b>scores</b> each criterion on its own, then <b>adds the scores with fixed weights</b> into one reward. <span style="font-size:24px; color:var(--ink-faint);">[Viswanathan et al. ’25]</span></div>
   </div>
+  <div class="foot" style="width:1380px;">All start from Qwen2.5-7B-Instruct. Training: WildChecklists prompts (from WildChat), Qwen3-14B judge. Benchmarks judged by GPT-5-mini. RLCF: the authors’ released 7B checkpoint.</div>
   <div class="cite">[Zhang, Zhang et al. ’26]</div>
 </section>
 
+<!-- =====================================================
+     SUMMARY: same three cards as "Today"; one card's takeaways per click (text below each card)
+     (previous row-style summary kept in the parked template below)
+     ===================================================== -->
+<section class="slide rm-slide sum-slide no-road" data-stages="3" data-section="Close">
+  <div class="ft" style="font-weight:700;">Summary</div>
+  <div class="rm" style="top:170px;">
+    <div class="rmcol"><div class="rmc c1" style="--c:var(--pol);"><div class="n">1</div><div class="h">Self-Play Preference Optimization (SPO)</div><div class="p">SPO · ICML 2024</div></div>
+      <ul class="sum st rise" data-from="1" style="--c:var(--pol);">
+        <li>Treat <b>pairwise judge feedback</b> as a <b>game</b>: target the policy hardest to beat</li>
+        <li><b>Self-play</b> solves it without <b>adversarial training</b></li>
+      </ul></div>
+    <div class="rma">⟶</div>
+    <div class="rmcol"><div class="rmc c2" style="--c:var(--judge);"><div class="n">2</div><div class="h">Privileged Pairwise Judges</div><div class="p">SP3F · ACL 2026</div></div>
+      <ul class="sum st rise" data-from="2" style="--c:var(--judge);">
+        <li><b>Add privileged info:</b> the judge sees the English reference</li>
+        <li>Signal where a verifier is <b>too sparse</b> (every answer wrong, at a cold start)</li>
+      </ul></div>
+    <div class="rma">⟶</div>
+    <div class="rmcol"><div class="rmc c3" style="--c:var(--adv);"><div class="n">3</div><div class="h">Multi-Objective Judges</div><div class="p">PROSPER · NeurIPS 2026</div></div>
+      <ul class="sum st rise" data-from="3" style="--c:var(--adv);">
+        <li><b>Break down the criteria:</b> judge each rubric item</li>
+        <li>Optimize the <b>worst-case criterion</b>, still with one policy</li>
+      </ul></div>
+  </div>
+</section>
+<!-- PARKED: previous row-style Summary -->
+<template id="parked-summary-rows">
 <!-- =====================================================
      TAKEAWAYS (before the references slide)
      0–2: one row each (feedback, self-play, judge design)
@@ -1288,6 +1326,7 @@ body:hover .counter { opacity: 1; }
     </div>
   </div>
 </section>
+</template>
 
 <!-- =====================================================
      PERSPECTIVE: ALIGNMENT AS BALANCING OPTIMIZATION PRESSURES (after Summary)
@@ -1379,37 +1418,71 @@ body:hover .counter { opacity: 1; }
 </section>
 
 <!-- =====================================================
+     BACKUP: EXPERIMENTAL SETUP AT A GLANCE (SP3F §3; PROSPER arXiv v2 §5–6)
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> Experimental Setup at a Glance</div>
+  <table class="tbl sm abs" style="left:90px; right:90px; top:180px; width:1740px; font-size:32px; line-height:1.3;">
+    <tr><th style="width:250px;"></th><th style="text-align:left;">SP3F (multilingual math)</th><th style="text-align:left;">PROSPER (instruction following)</th></tr>
+    <tr><td><b>Start model</b></td><td style="text-align:left;">Qwen2.5-7B (base)</td><td style="text-align:left;"><span style="white-space:nowrap">Qwen2.5-7B-Instruct</span> (also 3B)</td></tr>
+    <tr><td><b>Training prompts</b></td><td style="text-align:left;">DeepScaleR (AIME, AMC, …) with English solutions, translated into 18 languages by <span style="white-space:nowrap">GPT-5-Nano</span></td><td style="text-align:left;">WildChecklists: WildChat user prompts, each with its own rubric (written by <span style="white-space:nowrap">Qwen2.5-72B-Instruct</span>)</td></tr>
+    <tr><td><b>Training judge</b></td><td style="text-align:left;"><span style="white-space:nowrap">GPT-4o-mini</span>, sees the English reference</td><td style="text-align:left;">Qwen3-14B, one query per rubric criterion</td></tr>
+    <tr><td><b>Training</b></td><td style="text-align:left;">SFT (1000 steps), then Dr. GRPO: 500 steps × 32 prompts × 8 answers</td><td style="text-align:left;">PROSPER (regression-based self-play)</td></tr>
+    <tr><td><b>Evaluation</b></td><td style="text-align:left;">MGSM, MT Math100 (in-domain); Belebele, Global MMLU Lite (<span style="white-space:nowrap">out-of-domain</span>); 8 samples per prompt</td><td style="text-align:left;">Arena-Hard, AlpacaEval 2.0 (<span style="white-space:nowrap">GPT-5-mini</span> judge); <span style="white-space:nowrap">head-to-head</span> on 500 held-out prompts (Qwen3-14B judge)</td></tr>
+    <tr><td><b>Main baseline</b></td><td style="text-align:left;"><span style="white-space:nowrap">Qwen2.5-7B-Instruct</span> (Qwen’s own post-training, 1M examples)</td><td style="text-align:left;">RLCF (authors’ released 7B checkpoint)</td></tr>
+  </table>
+  <div class="cite">[Sutawika, Swamy et al. ’26; Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: WHY THESE CHOICES?
+     Paper-stated: SP3F baseline = strong post-training baseline; eval split in/<span style="white-space:nowrap">out-of-domain</span>;
+       PROSPER judge chosen for agreement with author judgments + efficiency; RLCF 7B = released checkpoint.
+     Our rationale (not stated in papers): Qwen2.5-7B base shares a start with Instruct; <span style="white-space:nowrap">GPT-4o-mini</span> cost
+       (C(8,2)=28 pairs x 2 orders x 32 prompts x 500 steps = 896K calls); <span style="white-space:nowrap">GPT-5-mini</span> as an outside judge.
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> Why These Choices?</div>
+  <div class="card" style="--c:var(--pol); left:90px; top:190px; width:830px;">
+    <div class="k">SP3F</div>
+    <ul class="b" style="font-size:35px; line-height:1.45; color:var(--ink); margin-top:10px;">
+      <li style="margin-bottom:20px;"><b>Qwen2.5-7B base:</b> same start as <span style="white-space:nowrap">Qwen2.5-7B-Instruct</span>, so we compare against Qwen’s own post-training.</li>
+      <li style="margin-bottom:20px;"><b>DeepScaleR:</b> checkable final answers, plus full English solutions to give the judge.</li>
+      <li style="margin-bottom:20px;"><b><span style="white-space:nowrap">GPT-4o-mini</span>:</b> cheap enough for ~900K judge calls (28 pairs × 2 orders × 32 prompts × 500 steps).</li>
+      <li><b>Evals:</b> 2 in-domain math tasks + 2 <span style="white-space:nowrap">out-of-domain</span> tasks, to test whether gains transfer.</li>
+    </ul>
+  </div>
+  <div class="card" style="--c:var(--adv); left:1000px; top:190px; width:830px;">
+    <div class="k">PROSPER</div>
+    <ul class="b" style="font-size:35px; line-height:1.45; color:var(--ink); margin-top:10px;">
+      <li style="margin-bottom:20px;"><b>WildChecklists:</b> real user prompts with a different rubric per prompt; also RLCF’s training data.</li>
+      <li style="margin-bottom:20px;"><b><span style="white-space:nowrap">Qwen2.5-7B-Instruct</span>:</b> RLCF’s starting model, so its released checkpoint is a direct comparison.</li>
+      <li style="margin-bottom:20px;"><b>Qwen3-14B judge:</b> high agreement with author judgments at a manageable cost.</li>
+      <li><b><span style="white-space:nowrap">GPT-5-mini</span> for benchmarks:</b> a different, stronger judge than the one we trained against.</li>
+    </ul>
+  </div>
+  <div class="cite">[Sutawika, Swamy et al. ’26; Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
      BACKUP: XU ET AL. '25, NON-TRANSITIVITY IN LLM-AS-A-JUDGE
      Numbers from arXiv 2502.14074v3: §4.2 (20% / 61%), §4.1/Fig. 4
      (gap dependence), §4.3 (position bias), Table 2 (round-robin + BT).
      ===================================================== -->
 <section class="slide backup no-road">
-  <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> Judge Inconsistency Makes Rankings Depend on the Baseline</div>
+  <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> Inconsistent Judges <span style="font-family:'Times New Roman',serif;">⇒</span> Unstable Rankings</div>
   <div class="abs" style="left:90px; top:175px; width:1740px; font-family:var(--display); font-style:italic; font-size:38px; color:var(--ink-soft);">
     AlpacaEval with a GPT-4-Turbo judge (both answer orders), 20 models. Use <b style="color:var(--ink)">each model as the baseline in turn</b> and you get 20 rankings.
   </div>
-  <div class="stat abs" style="--c:var(--adv); left:90px; top:290px; width:800px;">
+  <div class="stat abs" style="--c:var(--adv); left:160px; top:400px; width:740px; text-align:center;">
     <div class="big">20%</div>
     <div class="cap">of models keep the same rank across all 20 baselines</div>
   </div>
-  <div class="stat abs" style="--c:var(--adv); left:90px; top:560px; width:800px;">
+  <div class="stat abs" style="--c:var(--adv); left:1020px; top:400px; width:740px; text-align:center;">
     <div class="big">61%</div>
     <div class="cap">keep their rank between two baseline choices, on average</div>
   </div>
-  <div class="card" style="--c:var(--judge); left:960px; top:290px; width:870px; height:560px;">
-    <div class="k">What drives it</div>
-    <ul class="b" style="margin-top:6px;">
-      <li>Worst when models are <b>close in quality</b></li>
-      <li>Position bias contributes but is not the only cause; averaging both orders cuts inconsistency 17–44% for strong judges</li>
-    </ul>
-    <div class="k" style="margin-top:26px;">Their fix: round-robin + Bradley–Terry</div>
-    <table class="tbl sm" style="margin-top:10px;">
-      <tr><th>vs. Chatbot Arena</th><th>Spearman</th><th>Kendall</th></tr>
-      <tr><td>AlpacaEval 2.0 (LC)</td><td>95.0</td><td>82.1</td></tr>
-      <tr class="hi"><td>Round-robin (LC)</td><td>96.4</td><td>86.3</td></tr>
-    </table>
-  </div>
-  <div class="note" style="left:90px; top:880px; width:1740px; font-size:40px;">Same lesson as self-play: compare against <b>many opponents</b>, not one fixed reference.</div>
+  <div class="abs center" style="left:90px; right:90px; top:870px; padding:14px 0; border-top:3px solid var(--pol); border-bottom:3px solid var(--pol); font-family:var(--display); font-style:italic; font-size:50px;">One fixed baseline is fragile. Compare against <b class="c-pol">many opponents</b>, as self-play does.</div>
   <div class="foot" style="width:1400px;">Cycles here are mostly per-instruction; across whole models, deviations from a consistent ranking are soft (no hard 3-cycles after averaging both orders).</div>
   <div class="cite">[Xu et al. ’25]</div>
 </section>
@@ -1917,6 +1990,46 @@ body:hover .counter { opacity: 1; }
     <b>JC</b>: one joint score for the whole checklist (drops multi-objective). <b>VB</b>: fixed competitor $\pi_{\mathrm{ref}}$ (drops the game).
     Training: WildChecklists, Qwen3-14B judge.</div>
   <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: HOW LENGTH CONTROL (LC) AND STYLE CONTROL (SC) WORK
+     LC: Dubois et al. '24 (arXiv 2404.04475 §3, Eq. 1–2). SC: LMSYS blog 2024-08-28 "Does style matter?";
+     arena-hard-auto README ("same Style Control methods as proposed in the blogpost").
+     ===================================================== -->
+<section class="slide backup no-road">
+  <div class="ft"><span class="tag">Backup ·</span> How Length &amp; Style Control Work</div>
+
+  <div class="card" style="--c:var(--judge); left:90px; top:175px; width:850px; height:600px;">
+    <div class="k">AlpacaEval 2.0 · length-controlled (LC)</div>
+    <div class="b" style="margin-top:8px; color:var(--ink);">Fit the judge’s preference for model <i>m</i> over the baseline <i>b</i> (GPT-4 Turbo):</div>
+    <div style="font-size:26px; margin:14px 0 6px; text-align:center;">
+      $\Pr[m \succ b \mid x] = \sigma\big(\underbrace{\theta_m-\theta_b}_{\text{quality}} + \underbrace{\phi\,\tanh(\Delta\text{len})}_{\color{#a8201a}{\text{length}}} + \underbrace{(\psi_m-\psi_b)\,\gamma_x}_{\text{prompt difficulty}}\big)$
+    </div>
+    <ul class="b" style="margin-top:8px;">
+      <li>$\gamma_x$: per-prompt difficulty, fit once across all leaderboard models, then <b>frozen</b></li>
+      <li><b>LC win rate</b>: drop the <span class="c-bad"><b>length term</b></span>, average over prompts: “what if both answers had the same length?”<div style="font-size:26px; margin-top:6px;">$100\cdot\mathbb{E}_x\big[\sigma\big(\theta_m-\theta_b+(\psi_m-\psi_b)\gamma_x\big)\big]$</div></li>
+    </ul>
+  </div>
+
+  <div class="card" style="--c:var(--pol); left:980px; top:175px; width:850px; height:600px;">
+    <div class="k">Arena-Hard · style-controlled (SC)</div>
+    <div class="b" style="margin-top:8px; color:var(--ink);">Bradley–Terry over head-to-head judgments, plus <b>style features</b>:</div>
+    <div style="font-size:30px; margin:14px 0 6px; text-align:center;">
+      $\Pr[A \succ B] = \sigma\big(\underbrace{\beta_A-\beta_B}_{\text{model}} + \underbrace{\gamma^\top z_{AB}}_{\color{#a8201a}{\text{style}}}\big)$
+    </div>
+    <ul class="b" style="margin-top:8px;">
+      <li>$z_{AB}$: normalized differences $\tfrac{f_A-f_B}{f_A+f_B}$ in <b>length</b>, # <b>headers</b>, # <b>bold</b>, # <b>lists</b></li>
+      <li><b>SC score</b>: predicted win rate vs. the baseline from the <b>style-controlled</b> $\beta$, i.e. style <span class="c-bad"><b>regressed out</b></span></li>
+      <li>Length is the dominant style factor; markdown effects are second order</li>
+    </ul>
+  </div>
+
+  <div class="abs center" style="top:810px; font-family:var(--display); font-style:italic; font-size:40px;">
+    <b>PROSPER (7B) gain, raw → controlled:</b> &nbsp; Arena-Hard <b>+6.8</b> → <b class="c-bad">+1.9</b> (style) &nbsp;·&nbsp; AlpacaEval <b>+18.3</b> → <b class="c-good">+12.3</b> (length)
+  </div>
+  <div class="foot" style="width:1400px;">Evaluation judge: gpt-5-mini. Under LC, the single-score variant (PROSPER-JC, 38.2) edges out PROSPER (37.6).</div>
+  <div class="cite">[Dubois et al. ’24; Li et al. ’24]</div>
 </section>
 
 <!-- =====================================================
