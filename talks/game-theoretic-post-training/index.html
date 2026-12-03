@@ -1528,22 +1528,24 @@ body:hover .counter { opacity: 1; }
     <div class="k">Setup</div>
     <div class="b" style="margin-top:10px;">Users have <b>different</b> utilities. Each compares two responses by Bradley–Terry with temperature $\beta$.</div>
     <div class="b">A reward model fits one “mythical” user to everyone’s comparisons.</div>
-    <div class="k" style="margin-top:26px;">Distortion (lower is better)</div>
+    <div class="k" style="margin-top:26px;">Distortion: <span style="color:var(--good);">lower is better</span></div>
     <div style="font-size:40px; margin-top:12px; text-align:center;">$\dfrac{\text{best achievable avg. utility}}{\text{avg. utility of learned policy}}$</div>
+    <div class="b" style="margin-top:14px; color:var(--ink);"><b>1</b> = perfect · <b>2</b> = half the best average utility</div>
   </div>
-  <table class="tbl abs" style="left:850px; top:195px;">
+  <div class="abs" style="left:850px; top:180px; font-family:var(--display); font-style:italic; font-weight:700; font-size:40px;">Distortion <span class="c-good">(lower = better ↓)</span></div>
+  <table class="tbl abs" style="left:850px; top:240px;">
     <tr><th>Method</th><th>No KL</th><th>KL-constrained</th></tr>
-    <tr><td>RLHF / DPO</td><td class="bad">$\ge (1-o(1))\,\beta$</td><td class="bad">$\ge e^{\Omega(\beta)}$</td></tr>
-    <tr class="hi"><td>Minimax Winner (NLHF)</td><td>$(\tfrac12+o(1))\,\beta$</td><td>$(\tfrac12+o(1))\,\beta$</td></tr>
+    <tr><td>RLHF / DPO</td><td class="bad">$\ge (1-o(1))\,\beta$<div style="font-size:24px;">≈ 2× worse</div></td><td class="bad">$\ge e^{\Omega(\beta)}$<div style="font-size:24px;">exponentially worse</div></td></tr>
+    <tr class="hi"><td>Minimax Winner (SPO)</td><td>$(\tfrac12+o(1))\,\beta$</td><td>$(\tfrac12+o(1))\,\beta$</td></tr>
     <tr><td style="color:var(--ink-faint)">Lower bound, any method*</td><td style="color:var(--ink-faint)">$(\tfrac12+o(1))\,\beta$</td><td style="color:var(--ink-faint)">$(\tfrac12+o(1))\,\beta$</td></tr>
   </table>
-  <div class="note" style="left:850px; top:540px; width:980px; font-size:38px;">
+  <div class="note" style="left:850px; top:590px; width:980px; font-size:38px;">
     The Minimax Winner is <b>optimal</b>, for any reference policy, KL budget and pair-sampling scheme. RLHF’s distortion is <b>unbounded</b> if comparison pairs are sampled in a correlated way.
   </div>
-  <div class="card" style="--c:var(--good); left:850px; top:740px; width:980px;">
+  <div class="card" style="--c:var(--good); left:850px; top:770px; width:980px;">
     <div class="b" style="margin-top:0; color:var(--ink);">If users pick their least-favorite over their favorite <b>1%</b> of the time, i.e. <span style="white-space:nowrap">$\beta\approx4.6$</span>, the Minimax Winner gets <b>≥ 1/2.34 ≈ 43%</b> of the best average utility.</div>
   </div>
-  <div class="foot" style="width:1400px;">*Any method when each user gives one comparison, or any rule satisfying a probabilistic Condorcet-loser criterion (incl. RLHF and NLHF). The o(1) terms vanish as β grows.</div>
+  <div class="foot" style="width:1400px;">*Any method when each user gives one comparison, or any rule satisfying a probabilistic Condorcet-loser criterion (incl. RLHF and SPO). The o(1) terms vanish as β grows. The paper analyzes NLHF, which targets the same Minimax Winner as SPO.</div>
   <div class="cite">[Gölz, Haghtalab, Yang ’25]</div>
 </section>
 
@@ -1664,14 +1666,16 @@ body:hover .counter { opacity: 1; }
      ===================================================== -->
 <section class="slide backup no-road">
   <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> DNO vs. the Usual Recipes (same start, same data)</div>
+  <div class="abs center" style="top:122px; font-family:var(--display); font-style:italic; font-size:31px; color:var(--ink-soft);">
+    <b class="c-pol">DNO is built on SPO:</b> same self-play target (the Minimax Winner), solved with batched, DPO-style updates <span style="color:var(--ink-faint);">(“primarily inspired by SPO”)</span>
+  </div>
   <div class="abs" style="left:650px; top:185px; width:820px; font-family:var(--display); font-style:italic; font-weight:700; font-size:38px;">AlpacaEval 2 win rate vs. GPT-4 (%)</div>
   <div class="abs" style="left:1470px; top:185px; width:150px; text-align:center; font-family:var(--display); font-style:italic; font-weight:700; font-size:38px;">LC</div>
   <div class="brow" style="left:90px; top:250px;"><div class="bl" style="font-size:38px;">Orca-2.5 SFT (start)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#8a857c; width:191px; ">7.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">10.8</div></div>
-  <div class="brow" style="left:90px; top:330px;"><div class="bl" style="font-size:38px;">+ more SFT on preferred answers</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#8a857c; width:218px; ">8.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">11.6</div></div>
-  <div class="brow" style="left:90px; top:410px;"><div class="bl" style="font-size:38px;">Offline DPO (4 epochs)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#4ba9c3; width:498px; ">18.2</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">19.5</div></div>
-  <div class="brow" style="left:90px; top:490px;"><div class="bl" style="font-size:38px;">SPIN (iter 3)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#4ba9c3; width:441px; ">16.1</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">16.2</div></div>
-  <div class="brow" style="left:90px; top:570px;"><div class="bl" style="font-size:38px;">Self-Rewarding <b>70B</b> (iter 3)*</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#b9b3a6; width:559px; background:repeating-linear-gradient(45deg,#b9b3a6 0 10px,#cfc9bc 10px 20px); color:var(--ink);">20.4</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">–</div></div>
-  <div class="brow" style="left:90px; top:650px;"><div class="bl" style="font-size:38px;"><b>DNO</b> (iter 3)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:var(--pol); width:683px; ">25.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">22.6</div></div>
+  <div class="brow" style="left:90px; top:346px;"><div class="bl" style="font-size:38px;">+ more SFT on preferred answers</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#8a857c; width:218px; ">8.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">11.6</div></div>
+  <div class="brow" style="left:90px; top:442px;"><div class="bl" style="font-size:38px;">Offline DPO (4 epochs)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#4ba9c3; width:498px; ">18.2</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">19.5</div></div>
+  <div class="brow" style="left:90px; top:538px;"><div class="bl" style="font-size:38px;">Self-Rewarding <b>70B</b> (iter 3)*</div><div class="bt" style="width:820px;"><div class="bb" style="--c:#b9b3a6; width:559px; background:repeating-linear-gradient(45deg,#b9b3a6 0 10px,#cfc9bc 10px 20px); color:var(--ink);">20.4</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">–</div></div>
+  <div class="brow" style="left:90px; top:634px;"><div class="bl" style="font-size:38px;"><b>DNO</b> (iter 3)</div><div class="bt" style="width:820px;"><div class="bb" style="--c:var(--pol); width:683px; ">25.0</div></div><div style="width:150px; text-align:center; font-family:var(--mono); font-size:28px; color:var(--ink-soft);">22.6</div></div>
   <div class="card" style="--c:var(--pol); left:90px; top:745px; width:1050px;">
     <div class="k">Takeaway</div>
     <div class="b" style="color:var(--ink); font-size:34px; margin-top:8px;">Same start, prompts and annotator: training <b>on-policy</b> (DNO) beats offline DPO by <b>+6.8</b> (+3.1 length-controlled).</div>
@@ -1967,6 +1971,39 @@ body:hover .counter { opacity: 1; }
     <div class="row"><span class="lbl3">Guarantee (informal):</span> if each regression is solved to in-distribution error $\epsilon$, then after $T$ rounds some iterate is within $O(\sqrt{1/T})$ plus an $\epsilon$-term (scaled by how well $\pi_{\mathrm{ref}}$ covers $\pi^\star$) of the optimal game value.</div>
   </div>
   <div class="cite">[Zhang, Zhang et al. ’26]</div>
+</section>
+
+<!-- =====================================================
+     BACKUP: PROSPER STEP 3 IN DETAIL — what ĝ is, and the regression loss
+     Back to Blackwell (NeurIPS '26) §3: Eq. 8–13 and Alg. 1; practical settings §4 (M = 2, 4 responses/prompt).
+     ===================================================== -->
+<section class="slide backup no-road" data-stages="2">
+  <div class="ft" style="font-size:72px;"><span class="tag">Backup ·</span> PROSPER Step 3: What Is $\hat g$, and the Loss</div>
+
+  <div class="card" style="--c:var(--judge); left:70px; top:170px; width:880px; height:640px;">
+    <div class="k">Samples (per prompt)</div>
+    <div class="b" style="margin-top:6px; color:var(--ink);">$y_1,\dots,y_M \sim \pi_t$ (current policy) &nbsp;·&nbsp; $y'_1,\dots,y'_M \sim \pi_{\text{ref}}$ (challengers)</div>
+    <div class="k" style="margin-top:22px;">Challenger weights (closed-form adversary; not criterion weights)</div>
+    <div style="font-size:30px; margin-top:8px; text-align:center;">$q_j \propto \exp\!\Big(-\tfrac{1}{\beta}\,\underbrace{\tfrac1M\textstyle\sum_i \mathcal{P}^{\hat k}(y_i \succ y'_j)}_{\text{how often }\pi_t\text{ beats }y'_j}\Big)$</div>
+    <div class="b" style="margin-top:6px;">Challengers the policy <b>struggles against</b> get more weight.</div>
+    <div class="k" style="margin-top:22px;">Score of each response</div>
+    <div style="font-size:32px; margin-top:8px; text-align:center;">$\hat g(x,z) = \textstyle\sum_j q_j\,\mathcal{P}^{\hat k}(z \succ y'_j)$</div>
+    <div class="b" style="margin-top:6px; color:var(--ink);"><b>Win rate of $z$ against the weighted challengers</b>, on the <b>worst criterion</b> $\hat k(x)$ for this prompt.</div>
+  </div>
+
+  <div class="card st rise" data-from="1" style="--c:var(--adv); left:990px; top:170px; width:860px; height:640px;">
+    <div class="k">The loss: regress log-ratios onto the scores (REBEL)</div>
+    <div style="font-size:28px; margin-top:22px; text-align:center;">$\displaystyle\min_\theta \sum_{x,\,z,\,z'} \Big(\tfrac{1}{\eta}\Big[\ln\tfrac{\pi_\theta(z\mid x)}{\pi_{\theta_t}(z\mid x)} - \ln\tfrac{\pi_\theta(z'\mid x)}{\pi_{\theta_t}(z'\mid x)}\Big] - \big[\hat g(x,z)-\hat g(x,z')\big]\Big)^2$</div>
+    <ul class="b" style="margin-top:22px;">
+      <li>$z \sim \pi_t$, $z' \sim \pi_{\text{ref}}$; $\eta$ = step size</li>
+      <li>Solved exactly, this is one <b>mirror-descent</b> step: $\pi_{t+1} \propto \pi_t \exp(\eta\,\hat g)$</li>
+      <li>Pairwise differences cancel the normalizer: it is just <b>least squares</b>, no adversary network, no reward model</li>
+    </ul>
+    <div class="b" style="margin-top:18px; color:var(--ink);">Like DPO, but the target gap $\hat g(z)-\hat g(z')$ is a <b>graded win-rate gap</b>, not a 0/1 label.</div>
+  </div>
+
+  <div class="foot st" data-from="2" style="width:1500px;">Worst criterion: $\hat k(x)=\arg\min_k -\beta\log \tfrac1M\sum_j \exp(-\tfrac{1}{M\beta}\sum_i \mathcal{P}^k(y_i\succ y'_j))$. In practice $M=2$, 4 responses per prompt; pairs with the largest gaps in $\hat g$ are kept.</div>
+  <div class="cite">[Zhang, Zhang et al. ’26, §3]</div>
 </section>
 
 <!-- =====================================================
